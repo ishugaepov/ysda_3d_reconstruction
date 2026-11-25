@@ -138,3 +138,10 @@ The reading list is organised by pipeline stage. Each section says **what math i
 - B. Li et al. — *MV-SAM3D: adaptive multi-view fusion* (arXiv 2603.11633). Visibility-weighted multi-diffusion.
 - Y. Siddiqui et al. — *ShapeR: robust conditional 3D shape generation from casual captures* (arXiv 2601.11514). Real-world robustness (SLAM points, occlusions).
 - D.-Y. Li et al. — *Pixal3D: pixel-aligned 3D generation from images* (SIGGRAPH 2026). Native in ComfyUI (multi-view = turnaround views).
+
+## 12. Gaussian splatting for our problem (added 2026-11-25; plan: [06_plan_3dgs.md](06_plan_3dgs.md))
+- Zwicker et al. — *Surface Splatting* (SIGGRAPH 2001), *EWA Splatting* (TVCG 2002): the projection behind 3DGS. W. Yifan et al. — *Differentiable Surface Splatting* (SIGGRAPH Asia 2019): the renderer proposed for track S2.
+- Better 3DGS: *Mip-Splatting* (CVPR 2024) for aliasing; *3DGS-MCMC* (NeurIPS 2024) for densification with a fixed budget.
+- Few photos: *FSGS* (ECCV 2024), *DNGaussian* (CVPR 2024). Unknown or poor poses: *COLMAP-Free 3DGS* (CVPR 2024), ★ *InstantSplat* (2024).
+- Feed-forward splats: *pixelSplat* (CVPR 2024), *MVSplat* (ECCV 2024), *NoPoSplat* (ICLR 2025), *AnySplat* (2025). Generative: *LGM*, *GS-LRM* (ECCV 2024), TripoSplat (in ComfyUI).
+- Software: Brush (Apache-2.0, runs on Apple Silicon), OpenSplat (AGPL-3.0, Metal), gsplat (CUDA).
