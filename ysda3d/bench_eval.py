@@ -12,6 +12,7 @@ recomputes what a code change actually touches.
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -22,6 +23,27 @@ import torch
 
 from . import bench, generated, meshfix, recon
 from .sfm import _umeyama
+
+
+# Cached stages (and the splat dataset export) always run with this many CPU threads, whatever --workers is.
+# Results depend on the thread count: float sums change, which the registration's optimiser amplifies (up to
+# 0.3 dB on main, 0.7 dB on monuments), and torch's random surface sampling draws different points.
+STAGE_THREADS = 8
+
+
+@contextlib.contextmanager
+def _stage_threads():
+    threads = torch.get_num_threads()
+    torch.set_num_threads(STAGE_THREADS)
+    try:
+        yield
+    finally:
+        torch.set_num_threads(threads)
+
+
+BRUSH_VERSION = "0.3.0"
+BRUSH = os.path.expanduser(os.environ.get("YSDA_BRUSH",
+                           "~/src/brush-v0.3.0/app/brush-app-aarch64-apple-darwin/brush_app"))
 
 
 def _surface_fn():
@@ -68,8 +90,10 @@ class Case:
         if os.path.exists(path):
             return torch.load(path)
         t0 = time.time()
-        out = fn()
-        torch.save(out, path)
+        with _stage_threads():
+            out = fn()
+        torch.save(out, path + ".tmp")
+        os.replace(path + ".tmp", path)                     # an interrupted run never leaves a partial file
         self.timings[stage] = round(time.time() - t0, 1)
         return out
 
@@ -129,7 +153,7 @@ class Case:
 
     def registered(self, repaired: bool):
         g, glb_hash = self.generated(repaired)
-        deps = {"in": self.inputs, "glb": glb_hash, "repaired": repaired,
+        deps = {"in": self.inputs, "glb": glb_hash, "repaired": repaired, "threads": STAGE_THREADS,
                 "code": bench.code_hash("generated", "recon", "meshfix", "diagnostics")}
 
         def run():
@@ -148,6 +172,59 @@ class Case:
                                                          abs_cos=True, return_harmonised=True)
             return {"photo": rc, "harmonised": gh, "observed": obs}
         return self.cached("recolour_" + ("repaired" if repaired else "raw"), deps, run), r, g
+
+    def splat_brush(self, steps: int = 10_000):
+        """S1 (plan 06): object splat trained by Brush on the training photos only. RGBA inputs (photo + our mask)
+        make Brush match the transparency, so the splat holds the object; init points from the v1.2 surface.
+        Training is keyed by the exported dataset's content, so code edits that don't change it never retrain."""
+        import shutil
+        import subprocess
+        import tempfile
+        from . import splat
+        base = os.path.join(bench.ROOT, "splat", self.name)
+        os.makedirs(base, exist_ok=True)
+        rec = self.recon_v12()
+        d = np.load(self.da3_path)
+        dn = [str(n) for n in d["names"]]
+        valid = d["valid"][[dn.index(n) for n in self.names]]
+        tmp = tempfile.mkdtemp(prefix="export_", dir=base)       # per process: concurrent runs never share it
+        with _stage_threads():
+            P, C = recon.surface_samples(rec["v"], rec["f"].long(), 100_000, rec["c"])
+            splat.export_colmap(self.names, self.images.numpy(), self.masks.numpy(), valid, self.K, self.E.numpy(),
+                                self.dist, self.train, P.numpy(), C.numpy(), tmp)
+        dhash = bench.dir_hash(tmp)
+        key = hashlib.sha256(json.dumps({"data": dhash, "steps": steps, "brush": BRUSH_VERSION},
+                                        sort_keys=True).encode()).hexdigest()[:12]
+        out = os.path.join(base, key)
+        ply = os.path.join(out, "splat.ply")
+        if os.path.exists(ply):
+            shutil.rmtree(tmp)
+            return ply
+        os.makedirs(out, exist_ok=True)
+        # adopt a splat trained earlier (older cache keys) on an identical dataset, rather than retraining
+        for old in sorted(os.listdir(base)):
+            cand = os.path.join(base, old)
+            if old != key and os.path.exists(os.path.join(cand, "splat.ply")) and os.path.isdir(os.path.join(cand, "dataset")) \
+                    and steps == 10_000 and bench.dir_hash(os.path.join(cand, "dataset")) == dhash:
+                shutil.copy2(os.path.join(cand, "splat.ply"), ply)
+                json.dump({"data": dhash, "steps": steps, "adopted_from": old}, open(os.path.join(out, "meta.json"), "w"))
+                shutil.rmtree(tmp)
+                return ply
+        data = os.path.join(out, "dataset")                          # the training data stays with its splat
+        shutil.rmtree(data, ignore_errors=True)
+        os.replace(tmp, data)
+        t0 = time.time()
+        with open(os.path.join(out, "brush.log"), "w") as fh:
+            r = subprocess.run([BRUSH, data, "--total-steps", str(steps), "--growth-stop-iter", str(int(0.7 * steps)),
+                                "--export-every", str(steps), "--eval-every", str(10 * steps), "--export-path", out,
+                                "--export-name", "splat_{iter}.ply", "--max-resolution", "1024", "--seed", "42"],
+                               cwd=out, stdout=fh, stderr=subprocess.STDOUT)
+        if r.returncode != 0:
+            raise RuntimeError(f"Brush failed (exit {r.returncode}), see {out}/brush.log")
+        os.replace(os.path.join(out, f"splat_{steps}.ply"), ply)
+        json.dump({"data": dhash, "steps": steps, "seconds": round(time.time() - t0, 1)}, open(os.path.join(out, "meta.json"), "w"))
+        self.timings["splat_brush"] = round(time.time() - t0, 1)
+        return ply
 
     def gt_in_sfm(self):
         """Ground-truth mesh (synthetic examples) moved into the COLMAP frame, plus the similarity used."""
@@ -217,6 +294,40 @@ def _m_oracle(c):
     return v, f, col
 
 
+def _m_splat_mesh(c):
+    """S1 → mesh: points sampled inside the splat's opaque Gaussians, closed by our narrow-band remesh (journal
+    0013) in the upright frame, so the never-photographed underside is capped like the generated meshes.
+    (ComfyUI's Splat to Mesh gave empty or partial meshes on these splats, depending on resolution and device.)"""
+    from . import splat
+    ply = c.splat_brush()
+
+    def run():
+        sp = splat.load_ply(ply)
+        P, C = splat.sample_points(sp)
+        floor = c.floor()
+        R_up = recon.upright_frame(c.t(c.E), floor[0] if floor else None, c.anchor).float()
+        v, f, col = meshfix.remesh_narrow_band(P @ R_up.T, None, C, res=512, log=lambda *a: None)
+        v = v @ R_up
+        # colours: the training photos projected with mesh visibility (as v2.3), splat colours where unseen
+        col, _ = generated.recolour_from_photos(v, f, col, c.t(c.K), c.t(c.E), c.t(c.images), c.t(c.masks),
+                                                dist=c.t(c.dist), abs_cos=True)
+        return {"v": v, "f": f, "c": col}
+    r = c.cached("splat_mesh", {"ply": bench.file_hash(ply), "in": c.inputs,
+                                "code": bench.code_hash("bench_eval", "meshfix", "splat", "generated")}, run)
+    return r["v"], r["f"], r["c"]
+
+
+def _s_splat_dense(c):
+    from . import splat
+    ply = c.splat_brush()
+    return splat.load_ply(ply), bench.file_hash(ply)
+
+
+# splat methods return (splat dict, identity hash) and are scored by rendering the splat itself
+SPLAT_METHODS = {
+    "splat_dense": ("S1: object splat (Brush, 10k steps) on COLMAP/DA3 cameras, training photos only", _s_splat_dense),
+}
+
 METHODS = {
     "recon_v0": ("v0: DA3 cameras, visual-hull carving, DA3-visibility colours", _m_recon_v0),
     "recon_v1_2": ("v1.2: COLMAP cameras, carving, mesh-visibility photo colours (reconstruction only)", _m_recon_v12),
@@ -225,6 +336,7 @@ METHODS = {
     "fused_v2_3": ("v2.3: raw UniForge3D mesh + cull, registered, photo colours", _m_fused_v23),
     "fused_v2_3_1": ("v2.3.1 (current): repaired mesh, registered, photo colours", _m_fused_v231),
     "oracle_gt_mesh": ("reference, synthetic only: true mesh + photo colours", _m_oracle),
+    "splat_dense_mesh": ("S1 mesh: points inside the splat's opaque Gaussians, narrow-band remesh, photo colours", _m_splat_mesh),
 }
 
 
@@ -253,6 +365,25 @@ def render_mesh(v, f, col, K, E, k1: float, H: int, W: int, near: float = 1e-4):
     img = torch.ones(H, W, 3)
     img[cov] = (col[tri] * w[..., None]).sum(1)
     return img, cov
+
+
+def photo_metrics_splat(c, sp, views):
+    """Same metrics as photo_metrics, from renders of a splat (coverage = alpha > 0.5)."""
+    from . import splat
+    S, H, W = c.masks.shape
+    ious, full, covd, cover = [], [], [], []
+    for i in views:
+        img, alpha = splat.render(sp, c.K[i], c.E[i], H, W, k1=recon._k1(c.dist, i))
+        cov = alpha > 0.5
+        m = c.masks[i] >= 0.5
+        ious.append(float((cov & m).sum()) / max(1, float((cov | m).sum())))
+        se = ((img - c.images[i]) ** 2).sum(-1) / 3
+        full.append(10 * np.log10(1 / max(float(se[m].mean()), 1e-10)))
+        mc = m & cov
+        covd.append(10 * np.log10(1 / max(float(se[mc].mean()), 1e-10)) if mc.any() else float("nan"))
+        cover.append(float(mc.sum()) / max(1, float(m.sum())))
+    return {"iou": float(np.mean(ious)), "psnr_full": float(np.mean(full)), "psnr_cov": float(np.nanmean(covd)),
+            "coverage": float(np.mean(cover))}
 
 
 def photo_metrics(c, v, f, col, views):
@@ -301,6 +432,23 @@ def evaluate_example(ex, methods):
     res = {}
     for name in methods:
         t0 = time.time()
+        if name in SPLAT_METHODS:
+            try:
+                sp, ident = SPLAT_METHODS[name][1](c)
+            except (LookupError, RuntimeError) as e:
+                res[name] = {"skipped": str(e)}
+                continue
+
+            def score_splat():
+                m = photo_metrics_splat(c, sp, interp)
+                if synthetic and low:
+                    m.update({k + "_low": x for k, x in photo_metrics_splat(c, sp, low).items()})
+                return m
+            m = dict(c.cached("score_" + name, {"out": ident, "in": c.inputs, "views": [interp, low],
+                                                 "code": bench.code_hash("bench_eval", "recon", "splat")}, score_splat))
+            m["seconds"] = round(time.time() - t0, 1)
+            res[name] = m
+            continue
         try:
             v, f, col = METHODS[name][1](c)
         except LookupError as e:                      # generation not ready / no ground truth

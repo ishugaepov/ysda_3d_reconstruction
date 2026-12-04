@@ -1,8 +1,13 @@
 # 06 — Plan: solving the problem with 3D Gaussian Splatting (3DGS)
 
-*Draft for review, 2026-11-25. A proposal; nothing in it is implemented yet. It builds on what the benchmark
-measured ([05_benchmark_plan.md](05_benchmark_plan.md), journals 0016–0017) and on what is already
-available on this Mac.*
+*Written 2026-11-25 as a proposal. It builds on what the benchmark measured ([05_benchmark_plan.md](05_benchmark_plan.md),
+journals 0016–0017) and on what is already available on this Mac.*
+
+> **Status, 2026-12-04:** S0 and S1 are done ([journal 0019](journal/0019_3dgs-s1-object-splats.md)).
+> - The object splat is the best method so far on held-out photos: full-mask PSNR 23.0 vs 18.0 for v2.3.1, better on 5 of 6 examples.
+> - Most of that lead comes from covering the outline. On covered pixels it's a median +1.0 dB.
+> - Generation still wins on geometry (Chamfer 0.61 vs 1.56%), unseen sides and thin parts, and splats fail on the sparse monuments.
+> - **Decision: go to S2**, with the S1 splat as the appearance level to approach.
 
 ## 0. Summary
 - **What 3DGS is.** A photoreal 3D representation made of a few hundred thousand to a few million coloured, semi-transparent 3D Gaussians. They are optimised by gradient descent until their renders match calibrated photos, and they render in real time.
@@ -111,6 +116,10 @@ photos ─ A. masks ─ B. cameras (COLMAP | DA3 fallback) ───────
   - holes where nothing was seen;
   - fails on the monuments (4–9 photos).
 - **What it's for:** an honest upper bound for "photos only", and a strong appearance baseline.
+- **Outcome (journal 0019):**
+  - Mesh option (a) failed: ComfyUI's Splat to Mesh returns empty or partial meshes on our splats, and crashes on MPS with `min_component` > 0.
+  - Instead, points sampled inside the Gaussians are closed by our narrow-band remesh, with photo colours. Options (b) and (c) weren't needed for the decision.
+  - The expectations held: best appearance on dense captures, weak on unseen sides, failure on the monuments.
 
 ### 3.2 S2: Gaussians on the generated mesh (recommended)
 - **Initialisation:**
@@ -162,8 +171,11 @@ photos ─ A. masks ─ B. cameras (COLMAP | DA3 fallback) ───────
 ## 4. On this Mac and in ComfyUI
 - **Trainer:**
   - **Brush**: v0.3.0 has an `aarch64-apple-darwin` build; Apache-2.0; WebGPU/Metal through the Burn framework; CLI plus live viewer. It reads COLMAP or Nerfstudio data, and takes RGBA images ("forces the splat to match the transparency") or a `masks` folder. Its viewer reads `.ply`. Its README claims it is generally faster than gsplat.
-  - **To verify in S0:** CLI flags and output format, speed and memory on the M3 Max, and whether it optimises cameras.
-  - The release download may need GitHub's release-asset domain on the sandbox allowlist; we'll see in S0.
+  - **Verified in S0 (journal 0019):**
+    - CLI training with standard 3DGS PLY export;
+    - 10k steps in 2.5–4.5 min per object, ending at about 100k Gaussians;
+    - **no camera optimisation**, so S2 needs its own optimiser, as planned;
+    - the release download needed no allowlist change.
 - **Alternatives:**
   - *OpenSplat* (C++, Metal backend, AGPL-3.0: copyleft, fine for research);
   - *gsplat* / the original code / *nerfstudio splatfacto*: CUDA only, so not on this Mac;
@@ -194,6 +206,8 @@ photos ─ A. masks ─ B. cameras (COLMAP | DA3 fallback) ───────
 | **S4** | NBV from splat coverage / Fisher information | 2 days | ranked suggested views with previews in ComfyUI |
 
 **Decision after S1:** if splats alone beat the fused pipeline on dense captures, use S1 there and S2 for everything else. If not, go straight to S2. A splat ships as the viewing format either way; the GLB stays the portable deliverable.
+
+**Taken 2026-12-04 (journal 0019): go to S2.** Splats beat the fused pipeline on dense-capture appearance (5 of 6), but not on geometry, unseen sides or thin parts.
 
 ## 6. Risks and open questions
 1. **Brush on the M3 Max:** speed, memory, and its CLI (export, step count, masks). If it can't optimise cameras, S2 needs our own optimiser, which is the plan anyway.

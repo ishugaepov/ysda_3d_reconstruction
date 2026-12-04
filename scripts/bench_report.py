@@ -25,7 +25,8 @@ COMFY = os.path.expanduser("~/ComfyUI-Installs/ComfyUI/ComfyUI")
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GLB_ROOT = os.path.expanduser("~/ComfyUI-Shared/input/3d/ysda_bench")
 SHORT = {"recon_v0": "v0", "recon_v1_2": "v1.2 recon", "gen_only": "gen only", "gen_harmonised": "gen + colour map",
-         "fused_v2_3": "v2.3", "fused_v2_3_1": "v2.3.1 (current)", "oracle_gt_mesh": "oracle (true mesh)"}
+         "fused_v2_3": "v2.3", "fused_v2_3_1": "v2.3.1 (current)", "oracle_gt_mesh": "oracle (true mesh)",
+         "splat_dense": "splat (S1)", "splat_dense_mesh": "splat mesh (S1)"}
 
 
 def _init(threads):
@@ -89,14 +90,21 @@ def _work(ex, methods, out_root, export_glb=True):
     S, H, W = c.masks.shape
     split = json.load(open(os.path.join(bench.work_dir(ex), "split.json")))
 
-    # display frame shared by all methods of this example
+    # one display similarity x -> sc·A·x + b for every method of this example, so models line up exactly:
+    # synthetic = the true frame; real = upright (floor plane up, anchor = front), centre/size of the v1.2 mesh
+    from ysda3d import splat as ysplat
     if synthetic:
-        _, (s, R, T), _ = c.gt_in_sfm()
-        to_disp = lambda v: torch.from_numpy((s * v.double().numpy() @ R.T + T).astype(np.float32))  # noqa: E731
+        _, (s_, R_, T_), _ = c.gt_in_sfm()
+        A, sc, b = torch.from_numpy(R_).float(), float(s_), torch.from_numpy(T_).float()
     else:
         floor = c.floor()
-        R_up = recon.upright_frame(c.t(c.E), floor[0] if floor else None, c.anchor)
-        to_disp = lambda v: recon.to_display_upright(v, R_up, floor[1] if floor else None)  # noqa: E731
+        A = recon.upright_frame(c.t(c.E), floor[0] if floor else None, c.anchor).float()
+        ref = c.recon_v12()["v"].float() @ A.T
+        centre = torch.stack([ref[:, 0].mean(), torch.tensor(float(floor[1]) if floor else float(ref[:, 1].min())),
+                              ref[:, 2].mean()])
+        sc = 1.0 / float((ref - centre).abs().max())
+        b = -centre * sc
+    to_disp = lambda v: sc * v.float() @ A.T + b  # noqa: E731
 
     # 1. inputs: every photo, held-out ones in red, generator inputs in blue
     tiles = []
@@ -114,8 +122,19 @@ def _work(ex, methods, out_root, export_glb=True):
     sheet.save(os.path.join(out, "inputs.jpg"), quality=85)
 
     # 2. method outputs: GLB + held-out renders + orbit views
-    outputs, glbs = {}, {}
+    outputs, glbs, splats = {}, {}, {}
     for m in methods:
+        if m in bench_eval.SPLAT_METHODS:
+            try:
+                sp, _ = bench_eval.SPLAT_METHODS[m][1](c)
+            except (LookupError, RuntimeError):
+                continue
+            splats[m] = sp
+            path = os.path.join(glb_dir, f"{m}.ply")      # upright viewing copy, diffuse colours
+            if export_glb:
+                ysplat.save_ply(ysplat.transform(sp, A, sc, b), path)
+            glbs[m] = path
+            continue
         try:
             v, f, col = bench_eval.METHODS[m][1](c)
         except LookupError:
@@ -140,8 +159,10 @@ def _work(ex, methods, out_root, export_glb=True):
         m_ = int(0.12 * max(int(ys.max() - ys.min()), int(xs.max() - xs.min())))
         box = (max(0, int(xs.min()) - m_), max(0, int(ys.min()) - m_), min(W, int(xs.max()) + m_), min(H, int(ys.max()) + m_))
         row = [_label(_to_pil(c.images[i]).crop(box).resize((260, 260)), f"photo {os.path.splitext(c.names[i])[0]}", (200, 0, 0))]
-        for m, (v, f, col) in outputs.items():
-            img, cov = bench_eval.render_mesh(v, f, col, c.K[i], c.E[i], recon._k1(c.dist, i), H, W)
+        renders = [(m, bench_eval.render_mesh(v, f, col, c.K[i], c.E[i], recon._k1(c.dist, i), H, W)[0])
+                   for m, (v, f, col) in outputs.items()]
+        renders += [(m, ysplat.render(sp, c.K[i], c.E[i], H, W, k1=recon._k1(c.dist, i))[0]) for m, sp in splats.items()]
+        for m, img in renders:
             mk = c.masks[i] >= 0.5
             se = ((img - c.images[i]) ** 2).sum(-1) / 3
             psnr = 10 * np.log10(1 / max(float(se[mk].mean()), 1e-10))
@@ -158,7 +179,7 @@ def _work(ex, methods, out_root, export_glb=True):
     model_rows = []
     named = list(outputs.items())
     if synthetic:
-        gtv, gtf = torch.from_numpy(gt["v"]), torch.from_numpy(gt["f"])
+        gtf = torch.from_numpy(gt["f"])
         gtv_sfm = c.gt_in_sfm()[2]
         named.append(("gt_mesh", (gtv_sfm, gtf, torch.full_like(gtv_sfm, 0.7))))
     for m, (v, f, col) in named:
@@ -174,6 +195,11 @@ def _work(ex, methods, out_root, export_glb=True):
             img, _ = bench_eval.render_mesh(vd, f, col, K, E, 0.0, 420, 420)
             row.append(_label(_to_pil(img), f"{SHORT.get(m, m)} · {['front', 'right', 'back', 'top'][k]}"))
         model_rows.append(row)
+    for m, sp in splats.items():
+        sd = ysplat.transform(sp, A, sc, b)
+        K, cams = _orbit_views(sd["means"][sd["opacity"] > 0.1])
+        model_rows.append([_label(_to_pil(ysplat.render(sd, K, E, 420, 420)[0]), f"{SHORT.get(m, m)} · {['front', 'right', 'back', 'top'][k]}")
+                           for k, E in enumerate(cams)])
     sheet = Image.new("RGB", (420 * 4, 420 * len(model_rows)), "white")
     for y, row in enumerate(model_rows):
         for x, t in enumerate(row):
@@ -249,7 +275,9 @@ def write_markdown(out_root, items, results, summary_md, title="Benchmark report
          "- `gen + colour map`: the same, after one global colour correction;",
          "- `v2.3`: raw UniForge3D mesh with photo colours;",
          "- `v2.3.1 (current)`: repaired mesh with photo colours;",
-         "- `oracle`: the true mesh with photo colours (synthetic examples only).", "",
+         "- `oracle`: the true mesh with photo colours (synthetic examples only);",
+         "- `splat (S1)`: a 3D Gaussian splat trained by Brush on the training photos (plan 06), rendered directly;",
+         "- `splat mesh (S1)`: a mesh extracted from that splat, with photo colours.", "",
          "**Metrics** are on held-out views, from exact renders:",
          "- silhouette IoU;",
          "- coverage (share of object pixels the model covers);",
@@ -295,36 +323,43 @@ def main():
     ap.add_argument("--examples", default="")
     ap.add_argument("--workers", type=int, default=3)
     ap.add_argument("--set", default="main", help="example set when --examples is not given (e.g. monuments)")
-    ap.add_argument("--out", default="", help="output folder (default $YSDA_BENCH_ROOT/report)")
+    ap.add_argument("--out", default="", help="output folder (default $YSDA_BENCH_ROOT/report, or report_<set> for other sets)")
     ap.add_argument("--no-glb", action="store_true", help="don't (re)write the GLB models")
     ap.add_argument("--no-html", action="store_true", help="Markdown only (e.g. for the repo copy)")
     ap.add_argument("--title", default="Benchmark report")
     ap.add_argument("--journal", default="0016_benchmark-v1-six-objects.md", help="journal entry the report belongs to")
     ap.add_argument("--note", default="", help="caveat shown at the top of the Markdown report")
+    ap.add_argument("--results-dir", default="", help="benchmark run folder (outputs/bench/<timestamp>); default: the newest covering the examples")
     args = ap.parse_args()
     sys.argv = sys.argv[:1]
     sys.path[:0] = [COMFY, REPO]
     from ysda3d import bench, bench_eval
     exs = bench.load_examples([n for n in args.examples.split(",") if n] or None, set_name=args.set)
     exs = [e for e in exs if os.path.exists(os.path.join(bench.ROOT, "work", e["name"], "split.json"))]
-    out_root = os.path.abspath(args.out) if args.out else os.path.join(bench.ROOT, "report")
+    out_root = os.path.abspath(args.out) if args.out else \
+        os.path.join(bench.ROOT, "report" if args.set == "main" or args.examples else f"report_{args.set}")
     os.makedirs(out_root, exist_ok=True)
     results_path = os.path.join(REPO, "outputs", "bench")
     runs = sorted(d for d in os.listdir(results_path) if os.path.isfile(os.path.join(results_path, d, "results.json")))
-    results = json.load(open(os.path.join(results_path, runs[-1], "results.json"))) if runs else {}
+    names = {e["name"] for e in exs}                    # default: the newest run that scored all of these examples
+    runs = [d for d in runs if names <= {r["example"] for r in
+                                         json.load(open(os.path.join(results_path, d, "results.json"))).get("results", [])}]
+    run_dir = os.path.abspath(args.results_dir) if args.results_dir else (os.path.join(results_path, runs[-1]) if runs else "")
+    results = json.load(open(os.path.join(run_dir, "results.json"))) if run_dir else {}
     threads = max(1, (os.cpu_count() or 8) // max(1, args.workers))
     from concurrent.futures import ProcessPoolExecutor
     with ProcessPoolExecutor(max_workers=args.workers, mp_context=multiprocessing.get_context("spawn"),
                              initializer=_init, initargs=(threads,)) as pool:
-        futs = [pool.submit(_work, ex, list(bench_eval.METHODS), out_root, not args.no_glb) for ex in exs]
+        futs = [pool.submit(_work, ex, list(bench_eval.METHODS) + list(bench_eval.SPLAT_METHODS), out_root, not args.no_glb)
+                for ex in exs]
         items = []
         for ex, fu in zip(exs, futs):
             items.append(fu.result())
             print(f"{ex['name']}: done ({items[-1]['seconds']}s)", flush=True)
     if not args.no_html:
         write_html(out_root, items, results)
-    latest = os.path.join(results_path, "latest.md")
-    summary = open(latest).read() if os.path.exists(latest) else ""
+    latest = os.path.join(run_dir, "summary.md") if run_dir else ""
+    summary = open(latest).read() if latest and os.path.exists(latest) else ""
     summary = summary[summary.find("### "):] if "### " in summary else summary
     write_markdown(out_root, items, results, summary, args.title, args.journal, args.note)
     print("report:", os.path.join(out_root, "README.md" if args.no_html else "index.html"))

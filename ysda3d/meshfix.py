@@ -159,7 +159,7 @@ def face_visibility(v: torch.Tensor, f: torch.Tensor, n_dirs: int = 96, res: int
     return visible
 
 
-def remesh_narrow_band(verts: torch.Tensor, faces: torch.Tensor, colors: torch.Tensor | None = None,
+def remesh_narrow_band(verts: torch.Tensor, faces: torch.Tensor | None, colors: torch.Tensor | None = None,
                        res: int = 768, band: float = 1.0, seal: float = 1.0, close_bottom: bool = True,
                        samples_per_voxel: float = 6.0, max_samples: int = 30_000_000,
                        min_component_area: float = 1e-5, log=print):
@@ -184,16 +184,21 @@ def remesh_narrow_band(verts: torch.Tensor, faces: torch.Tensor, colors: torch.T
     from scipy.sparse import coo_matrix
     from scipy.sparse.csgraph import connected_components
 
-    v, f = verts.float(), faces.long()
+    v = verts.float()
     lo, hi = v.min(0).values, v.max(0).values
     voxel = float((hi - lo).max()) / res
     eps = band * voxel
     pad = int(math.ceil(band + seal)) + 3
     origin = (lo.double() - pad * voxel).numpy()
     dims = [int(math.ceil(float(e) / voxel)) + 2 * pad + 1 for e in (hi - lo)]
-    area = float(torch.linalg.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]], dim=-1).norm(dim=-1).sum()) / 2
-    n = int(min(max_samples, max(1_000_000, samples_per_voxel * area / voxel ** 2)))
-    P, C = recon.surface_samples(v, f, n, colors.float()[:, :3] if colors is not None else None)
+    if faces is None:            # a point set (e.g. samples of a Gaussian splat) instead of a mesh
+        P, C = v, (colors.float()[:, :3] if colors is not None else None)
+        n = len(P)
+    else:
+        f = faces.long()
+        area = float(torch.linalg.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]], dim=-1).norm(dim=-1).sum()) / 2
+        n = int(min(max_samples, max(1_000_000, samples_per_voxel * area / voxel ** 2)))
+        P, C = recon.surface_samples(v, f, n, colors.float()[:, :3] if colors is not None else None)
     Pn = P.double().numpy()
     del P
 

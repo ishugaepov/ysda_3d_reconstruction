@@ -38,6 +38,8 @@ Every method sees only the training photos and returns a coloured mesh in the ex
 | `fused_v2_3` | v2.3: raw UniForge3D mesh + hidden-face cull, registered, photo colours |
 | `fused_v2_3_1` | v2.3.1, the current pipeline: repaired mesh, registered, photo colours |
 | `oracle_gt_mesh` | reference, synthetic only: the true mesh, coloured from the photos the same way. Its gap to the fused methods is what geometry still costs |
+| `splat_dense_mesh` | S1 of the 3DGS plan (#0019): a mesh from the Brush splat (points inside its opaque Gaussians, narrow-band remesh), photo colours |
+| `splat_dense` (`SPLAT_METHODS`) | S1: the object splat itself (Brush, 10k steps, training photos as RGBA), scored by rendering it with `splat.render` |
 
 ## 3. Metrics
 - All scores come from **exact renders**: a z-buffer triangle rasteriser with perspective-correct vertex colours and COLMAP's lens distortion. The older `diagnostics.*` checks splat points 2 px wide, which caps an exact shape near IoU 0.96 and favours shrunken meshes. Benchmark numbers therefore differ from journals ≤ 0015.
@@ -66,6 +68,8 @@ Every method sees only the training photos and returns a coloured mesh in the ex
   - Pipeline stages are files in `work/<name>/`.
   - Generations are found by `ysda3d/runcache.py`, by input fingerprint, seed and port code.
   - Method stages are cached as `cache/<name>/<stage>_<hash>.pt`, keyed by input-file hashes, parameters and the source of the `ysda3d` modules they use. Editing `generated.py` re-runs registration and colouring, but not the reconstructions.
+  - Splats are cached in `splat/<name>/<key>/`, keyed by the content of the exported training data. They retrain only when that data changes.
+  - Cached stages always run with 8 CPU threads (`bench_eval.STAGE_THREADS`). The registration and torch's random sampling depend on the thread count, so results don't depend on `--workers` (#0019).
 - **Cached rerun:** ~5 s.
 - `--quick` runs one example per kind (toy, co3d_cup, gso_sofa).
 - **Paired table:** every run also reports the current pipeline minus each method per example, as median Δ and wins–losses. One example can carry an average; it can't carry a median or a win count.

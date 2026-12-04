@@ -127,7 +127,7 @@ def main():
     from ysda3d import bench, bench_eval
     names = [n for n in args.examples.split(",") if n] or (QUICK if args.quick else None)
     exs = bench.load_examples(names, set_name=args.set)
-    methods = [m for m in args.methods.split(",") if m] or list(bench_eval.METHODS)
+    methods = [m for m in args.methods.split(",") if m] or list(bench_eval.METHODS) + list(bench_eval.SPLAT_METHODS)
     threads = max(1, (os.cpu_count() or 8) // max(1, args.workers))
     t0 = time.time()
     ctx = multiprocessing.get_context("spawn")
@@ -141,7 +141,7 @@ def main():
             print(f"[{time.time() - t0:6.0f}s] {ex['name']}: {r.get('error') or 'done'} ({r['seconds']}s)", flush=True)
     summary = summarise(results, methods)
     header = (f"# Benchmark {time.strftime('%Y-%m-%d %H:%M')} ({time.time() - t0:.0f} s)\n\n"
-              + "\n".join(f"- `{m}`: {bench_eval.METHODS[m][0]}" for m in methods) + "\n\n"
+              + "\n".join(f"- `{m}`: {(bench_eval.METHODS.get(m) or bench_eval.SPLAT_METHODS[m])[0]}" for m in methods) + "\n\n"
               "Mean ± std across examples of per-example means over held-out views. Bold = best (excluding the oracle).\n\n")
     out = os.path.join(REPO, "outputs", "bench", time.strftime("%Y%m%d_%H%M%S"))
     os.makedirs(out, exist_ok=True)

@@ -178,6 +178,19 @@ def file_hash(*paths) -> str:
     return h.hexdigest()[:16]
 
 
+def dir_hash(root: str) -> str:
+    """Hash of every file's relative path and content under root (e.g. an exported training dataset)."""
+    h = hashlib.sha256()
+    for dirpath, dirnames, files in os.walk(root):
+        dirnames.sort()
+        for f in sorted(files):
+            p = os.path.join(dirpath, f)
+            h.update(os.path.relpath(p, root).encode())
+            with open(p, "rb") as fh:
+                h.update(fh.read())
+    return h.hexdigest()[:16]
+
+
 def code_hash(*modules) -> str:
     """Hash of ysda3d module sources: a stage's cache entry is invalid once its code changes."""
     return file_hash(*[os.path.join(REPO, "ysda3d", m + ".py") for m in modules])
