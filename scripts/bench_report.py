@@ -26,7 +26,8 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GLB_ROOT = os.path.expanduser("~/ComfyUI-Shared/input/3d/ysda_bench")
 SHORT = {"recon_v0": "v0", "recon_v1_2": "v1.2 recon", "gen_only": "gen only", "gen_harmonised": "gen + colour map",
          "fused_v2_3": "v2.3", "fused_v2_3_1": "v2.3.1 (current)", "oracle_gt_mesh": "oracle (true mesh)",
-         "splat_dense": "splat (S1)", "splat_dense_mesh": "splat mesh (S1)"}
+         "splat_dense": "splat (S1)", "splat_dense_mesh": "splat mesh (S1)",
+         "fused_splat": "S2 surfels", "fused_splat_mesh": "S2 mesh"}
 
 
 def _init(threads):
@@ -126,13 +127,13 @@ def _work(ex, methods, out_root, export_glb=True):
     for m in methods:
         if m in bench_eval.SPLAT_METHODS:
             try:
-                sp, _ = bench_eval.SPLAT_METHODS[m][1](c)
+                model, _ = bench_eval.SPLAT_METHODS[m][1](c)
             except (LookupError, RuntimeError):
                 continue
-            splats[m] = sp
+            splats[m] = model
             path = os.path.join(glb_dir, f"{m}.ply")      # upright viewing copy, diffuse colours
             if export_glb:
-                ysplat.save_ply(ysplat.transform(sp, A, sc, b), path)
+                ysplat.save_ply(ysplat.transform(model.splat(), A, sc, b), path)
             glbs[m] = path
             continue
         try:
@@ -161,7 +162,7 @@ def _work(ex, methods, out_root, export_glb=True):
         row = [_label(_to_pil(c.images[i]).crop(box).resize((260, 260)), f"photo {os.path.splitext(c.names[i])[0]}", (200, 0, 0))]
         renders = [(m, bench_eval.render_mesh(v, f, col, c.K[i], c.E[i], recon._k1(c.dist, i), H, W)[0])
                    for m, (v, f, col) in outputs.items()]
-        renders += [(m, ysplat.render(sp, c.K[i], c.E[i], H, W, k1=recon._k1(c.dist, i))[0]) for m, sp in splats.items()]
+        renders += [(m, model.render(c.K[i], c.E[i], recon._k1(c.dist, i), H, W)[0]) for m, model in splats.items()]
         for m, img in renders:
             mk = c.masks[i] >= 0.5
             se = ((img - c.images[i]) ** 2).sum(-1) / 3
@@ -195,8 +196,8 @@ def _work(ex, methods, out_root, export_glb=True):
             img, _ = bench_eval.render_mesh(vd, f, col, K, E, 0.0, 420, 420)
             row.append(_label(_to_pil(img), f"{SHORT.get(m, m)} · {['front', 'right', 'back', 'top'][k]}"))
         model_rows.append(row)
-    for m, sp in splats.items():
-        sd = ysplat.transform(sp, A, sc, b)
+    for m, model in splats.items():
+        sd = ysplat.transform(model.splat(), A, sc, b)
         K, cams = _orbit_views(sd["means"][sd["opacity"] > 0.1])
         model_rows.append([_label(_to_pil(ysplat.render(sd, K, E, 420, 420)[0]), f"{SHORT.get(m, m)} · {['front', 'right', 'back', 'top'][k]}")
                            for k, E in enumerate(cams)])
@@ -277,7 +278,10 @@ def write_markdown(out_root, items, results, summary_md, title="Benchmark report
          "- `v2.3.1 (current)`: repaired mesh with photo colours;",
          "- `oracle`: the true mesh with photo colours (synthetic examples only);",
          "- `splat (S1)`: a 3D Gaussian splat trained by Brush on the training photos (plan 06), rendered directly;",
-         "- `splat mesh (S1)`: a mesh extracted from that splat, with photo colours.", "",
+         "- `splat mesh (S1)`: a mesh extracted from that splat, with photo colours;",
+         "- `S2 surfels`: Gaussian surfels on the generated mesh, fitted to the training photos with a registration warp "
+         "and per-photo camera/exposure corrections (plan 06, S2), rendered;",
+         "- `S2 mesh`: the generated mesh moved by that fit, with photo colours (the GLB form of S2).", "",
          "**Metrics** are on held-out views, from exact renders:",
          "- silhouette IoU;",
          "- coverage (share of object pixels the model covers);",

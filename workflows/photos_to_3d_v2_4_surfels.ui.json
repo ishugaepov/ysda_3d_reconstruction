@@ -1,0 +1,1336 @@
+{
+ "id": "59d74e9d-e114-4aa9-a0fc-91de21358d3c",
+ "revision": 0,
+ "last_node_id": 24,
+ "last_link_id": 34,
+ "nodes": [
+  {
+   "id": 1,
+   "type": "YSDALoadImageFolder",
+   "pos": [
+    40,
+    80
+   ],
+   "size": [
+    320,
+    110
+   ],
+   "flags": {},
+   "order": 1,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "images",
+     "type": "IMAGE",
+     "links": [
+      2,
+      3,
+      8
+     ]
+    },
+    {
+     "name": "valid_mask",
+     "type": "MASK",
+     "links": [
+      5,
+      11,
+      15
+     ]
+    },
+    {
+     "name": "names",
+     "type": "YSDA_NAMES",
+     "links": [
+      12,
+      16,
+      26
+     ]
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "YSDALoadImageFolder"
+   },
+   "widgets_values": [
+    "toy",
+    1024
+   ]
+  },
+  {
+   "id": 2,
+   "type": "LoadBackgroundRemovalModel",
+   "pos": [
+    40,
+    260
+   ],
+   "size": [
+    320,
+    60
+   ],
+   "flags": {},
+   "order": 2,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "BACKGROUND_REMOVAL",
+     "type": "BACKGROUND_REMOVAL",
+     "links": [
+      1
+     ]
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "LoadBackgroundRemovalModel"
+   },
+   "widgets_values": [
+    "birefnet.safetensors"
+   ]
+  },
+  {
+   "id": 3,
+   "type": "LoadDA3Model",
+   "pos": [
+    40,
+    380
+   ],
+   "size": [
+    320,
+    90
+   ],
+   "flags": {},
+   "order": 3,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "DA3_MODEL",
+     "type": "DA3_MODEL",
+     "links": [
+      7
+     ]
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "LoadDA3Model"
+   },
+   "widgets_values": [
+    "depth_anything_3_base.safetensors",
+    "fp32"
+   ]
+  },
+  {
+   "id": 4,
+   "type": "RemoveBackground",
+   "pos": [
+    420,
+    80
+   ],
+   "size": [
+    300,
+    50
+   ],
+   "flags": {},
+   "order": 4,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "bg_removal_model",
+     "type": "BACKGROUND_REMOVAL",
+     "link": 1
+    },
+    {
+     "name": "image",
+     "type": "IMAGE",
+     "link": 2
+    }
+   ],
+   "outputs": [
+    {
+     "name": "mask",
+     "type": "MASK",
+     "links": [
+      4,
+      10,
+      14
+     ]
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "RemoveBackground"
+   },
+   "widgets_values": []
+  },
+  {
+   "id": 5,
+   "type": "YSDAMaskOverlay",
+   "pos": [
+    420,
+    170
+   ],
+   "size": [
+    300,
+    70
+   ],
+   "flags": {},
+   "order": 5,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "images",
+     "type": "IMAGE",
+     "link": 3
+    },
+    {
+     "name": "mask",
+     "type": "MASK",
+     "link": 4
+    },
+    {
+     "name": "valid_mask",
+     "type": "MASK",
+     "link": 5
+    }
+   ],
+   "outputs": [
+    {
+     "name": "overlay",
+     "type": "IMAGE",
+     "links": [
+      6
+     ]
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "YSDAMaskOverlay"
+   },
+   "widgets_values": []
+  },
+  {
+   "id": 6,
+   "type": "PreviewImage",
+   "pos": [
+    420,
+    280
+   ],
+   "size": [
+    380,
+    400
+   ],
+   "flags": {},
+   "order": 6,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "images",
+     "type": "IMAGE",
+     "link": 6
+    }
+   ],
+   "outputs": [],
+   "properties": {
+    "Node name for S&R": "PreviewImage"
+   },
+   "widgets_values": [],
+   "title": "A. Masks"
+  },
+  {
+   "id": 7,
+   "type": "YSDADepthAnything3Multiview",
+   "pos": [
+    840,
+    80
+   ],
+   "size": [
+    320,
+    110
+   ],
+   "flags": {},
+   "order": 7,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "da3_model",
+     "type": "DA3_MODEL",
+     "link": 7
+    },
+    {
+     "name": "images",
+     "type": "IMAGE",
+     "link": 8
+    }
+   ],
+   "outputs": [
+    {
+     "name": "da3_geometry",
+     "type": "DA3_GEOMETRY",
+     "links": [
+      9
+     ]
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "YSDADepthAnything3Multiview"
+   },
+   "widgets_values": [
+    504,
+    "cam_dec"
+   ]
+  },
+  {
+   "id": 8,
+   "type": "YSDARefineCamerasCOLMAP",
+   "pos": [
+    840,
+    230
+   ],
+   "size": [
+    340,
+    260
+   ],
+   "flags": {},
+   "order": 8,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "da3_geometry",
+     "type": "DA3_GEOMETRY",
+     "link": 9
+    },
+    {
+     "name": "object_mask",
+     "type": "MASK",
+     "link": 10
+    },
+    {
+     "name": "valid_mask",
+     "type": "MASK",
+     "link": 11
+    },
+    {
+     "name": "names",
+     "type": "YSDA_NAMES",
+     "link": 12
+    }
+   ],
+   "outputs": [
+    {
+     "name": "da3_geometry",
+     "type": "DA3_GEOMETRY",
+     "links": [
+      23
+     ]
+    },
+    {
+     "name": "object_mask",
+     "type": "MASK",
+     "links": [
+      24
+     ]
+    },
+    {
+     "name": "valid_mask",
+     "type": "MASK",
+     "links": [
+      25
+     ]
+    },
+    {
+     "name": "report",
+     "type": "STRING",
+     "links": [
+      13
+     ]
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "YSDARefineCamerasCOLMAP"
+   },
+   "widgets_values": [
+    "toy",
+    1024,
+    1600,
+    200,
+    true
+   ]
+  },
+  {
+   "id": 9,
+   "type": "PreviewAny",
+   "pos": [
+    840,
+    520
+   ],
+   "size": [
+    340,
+    380
+   ],
+   "flags": {},
+   "order": 9,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "source",
+     "type": "*",
+     "link": 13
+    }
+   ],
+   "outputs": [
+    {
+     "name": "STRING",
+     "type": "STRING",
+     "links": []
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "PreviewAny"
+   },
+   "widgets_values": [],
+   "title": "B. COLMAP report"
+  },
+  {
+   "id": 10,
+   "type": "YSDAPrepareUniForge3DInputs",
+   "pos": [
+    1260,
+    80
+   ],
+   "size": [
+    380,
+    200
+   ],
+   "flags": {},
+   "order": 10,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "object_mask",
+     "type": "MASK",
+     "link": 14
+    },
+    {
+     "name": "valid_mask",
+     "type": "MASK",
+     "link": 15
+    },
+    {
+     "name": "names",
+     "type": "YSDA_NAMES",
+     "link": 16
+    }
+   ],
+   "outputs": [
+    {
+     "name": "input_dir",
+     "type": "YSDA_DIR",
+     "links": [
+      18
+     ]
+    },
+    {
+     "name": "preview",
+     "type": "IMAGE",
+     "links": [
+      17
+     ]
+    },
+    {
+     "name": "selected",
+     "type": "STRING",
+     "links": []
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "YSDAPrepareUniForge3DInputs"
+   },
+   "widgets_values": [
+    "toy",
+    "IMG_4505,IMG_4507,IMG_4509,IMG_4511,IMG_4513,IMG_4515,IMG_4518,IMG_4520",
+    8
+   ],
+   "title": "G0. Views for UniForge3D (first = anchor/front)"
+  },
+  {
+   "id": 11,
+   "type": "PreviewImage",
+   "pos": [
+    1260,
+    320
+   ],
+   "size": [
+    380,
+    380
+   ],
+   "flags": {},
+   "order": 11,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "images",
+     "type": "IMAGE",
+     "link": 17
+    }
+   ],
+   "outputs": [],
+   "properties": {
+    "Node name for S&R": "PreviewImage"
+   },
+   "widgets_values": [],
+   "title": "G0. Selected views"
+  },
+  {
+   "id": 12,
+   "type": "YSDAUniForge3D",
+   "pos": [
+    1260,
+    730
+   ],
+   "size": [
+    380,
+    130
+   ],
+   "flags": {},
+   "order": 12,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "input_dir",
+     "type": "YSDA_DIR",
+     "link": 18
+    }
+   ],
+   "outputs": [
+    {
+     "name": "model_3d",
+     "type": "FILE_3D_GLB",
+     "links": []
+    },
+    {
+     "name": "mesh",
+     "type": "MESH",
+     "links": [
+      19
+     ]
+    },
+    {
+     "name": "shape512_3d",
+     "type": "FILE_3D_GLB",
+     "links": []
+    },
+    {
+     "name": "report",
+     "type": "STRING",
+     "links": []
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "YSDAUniForge3D"
+   },
+   "widgets_values": [
+    "full",
+    42,
+    "fixed"
+   ],
+   "title": "G. UniForge3D (Mac) \u2014 \u2248 35 min for 8 views"
+  },
+  {
+   "id": 13,
+   "type": "SaveGLB",
+   "pos": [
+    1260,
+    1350
+   ],
+   "size": [
+    380,
+    420
+   ],
+   "flags": {},
+   "order": 13,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "mesh",
+     "type": "MESH",
+     "link": 21
+    }
+   ],
+   "outputs": [],
+   "properties": {
+    "Node name for S&R": "SaveGLB"
+   },
+   "widgets_values": [
+    "ysda/v2_3_generated"
+   ],
+   "title": "G. Generated model (repaired, albedo colours)"
+  },
+  {
+   "id": 14,
+   "type": "YSDAFitGeneratedMesh",
+   "pos": [
+    1680,
+    80
+   ],
+   "size": [
+    380,
+    230
+   ],
+   "flags": {},
+   "order": 14,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "mesh",
+     "type": "MESH",
+     "link": 22
+    },
+    {
+     "name": "da3_geometry",
+     "type": "DA3_GEOMETRY",
+     "link": 23
+    },
+    {
+     "name": "object_mask",
+     "type": "MASK",
+     "link": 24
+    },
+    {
+     "name": "valid_mask",
+     "type": "MASK",
+     "link": 25
+    },
+    {
+     "name": "names",
+     "type": "YSDA_NAMES",
+     "link": 26
+    }
+   ],
+   "outputs": [
+    {
+     "name": "mesh",
+     "type": "MESH",
+     "links": [
+      29
+     ]
+    },
+    {
+     "name": "preview",
+     "type": "IMAGE",
+     "links": [
+      27
+     ]
+    },
+    {
+     "name": "report",
+     "type": "STRING",
+     "links": [
+      28
+     ]
+    },
+    {
+     "name": "fit",
+     "type": "YSDA_FIT",
+     "links": [
+      30
+     ]
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "YSDAFitGeneratedMesh"
+   },
+   "widgets_values": [
+    "IMG_4505",
+    "photos (v2.3)",
+    300
+   ],
+   "title": "F. Fit generated mesh to photos (v2.2 registration + v2.3 photo colours)"
+  },
+  {
+   "id": 15,
+   "type": "PreviewImage",
+   "pos": [
+    1680,
+    340
+   ],
+   "size": [
+    760,
+    380
+   ],
+   "flags": {},
+   "order": 15,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "images",
+     "type": "IMAGE",
+     "link": 27
+    }
+   ],
+   "outputs": [],
+   "properties": {
+    "Node name for S&R": "PreviewImage"
+   },
+   "widgets_values": [],
+   "title": "F. Photos (top) vs fused model (bottom)"
+  },
+  {
+   "id": 16,
+   "type": "PreviewAny",
+   "pos": [
+    1680,
+    740
+   ],
+   "size": [
+    360,
+    300
+   ],
+   "flags": {},
+   "order": 16,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "source",
+     "type": "*",
+     "link": 28
+    }
+   ],
+   "outputs": [
+    {
+     "name": "STRING",
+     "type": "STRING",
+     "links": []
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "PreviewAny"
+   },
+   "widgets_values": [],
+   "title": "F. Registration report"
+  },
+  {
+   "id": 17,
+   "type": "SaveGLB",
+   "pos": [
+    2060,
+    740
+   ],
+   "size": [
+    480,
+    480
+   ],
+   "flags": {},
+   "order": 17,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "mesh",
+     "type": "MESH",
+     "link": 29
+    }
+   ],
+   "outputs": [],
+   "properties": {
+    "Node name for S&R": "SaveGLB"
+   },
+   "widgets_values": [
+    "ysda/v2_3"
+   ],
+   "title": "F. v2.3 model (GLB, upright)"
+  },
+  {
+   "id": 18,
+   "type": "YSDARepairGeneratedMesh",
+   "pos": [
+    1260,
+    890
+   ],
+   "size": [
+    380,
+    200
+   ],
+   "flags": {},
+   "order": 18,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "mesh",
+     "type": "MESH",
+     "link": 19
+    }
+   ],
+   "outputs": [
+    {
+     "name": "mesh",
+     "type": "MESH",
+     "links": [
+      21,
+      22
+     ]
+    },
+    {
+     "name": "report",
+     "type": "STRING",
+     "links": [
+      20
+     ]
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "YSDARepairGeneratedMesh"
+   },
+   "widgets_values": [
+    512,
+    1.0,
+    1.0,
+    true
+   ],
+   "title": "G1. Repair generated mesh (close holes + open bottom)"
+  },
+  {
+   "id": 19,
+   "type": "PreviewAny",
+   "pos": [
+    1260,
+    1120
+   ],
+   "size": [
+    380,
+    200
+   ],
+   "flags": {},
+   "order": 19,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "source",
+     "type": "*",
+     "link": 20
+    }
+   ],
+   "outputs": [
+    {
+     "name": "STRING",
+     "type": "STRING",
+     "links": []
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "PreviewAny"
+   },
+   "widgets_values": [],
+   "title": "G1. Repair report"
+  },
+  {
+   "id": 20,
+   "type": "YSDAFitSurfels",
+   "pos": [
+    2600,
+    80
+   ],
+   "size": [
+    400,
+    150
+   ],
+   "flags": {},
+   "order": 20,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "fit",
+     "type": "YSDA_FIT",
+     "link": 30
+    }
+   ],
+   "outputs": [
+    {
+     "name": "mesh",
+     "type": "MESH",
+     "links": [
+      33
+     ]
+    },
+    {
+     "name": "splat",
+     "type": "FILE_3D_PLY",
+     "links": [
+      34
+     ]
+    },
+    {
+     "name": "preview",
+     "type": "IMAGE",
+     "links": [
+      31
+     ]
+    },
+    {
+     "name": "report",
+     "type": "STRING",
+     "links": [
+      32
+     ]
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "YSDAFitSurfels"
+   },
+   "widgets_values": [
+    1500,
+    "auto",
+    0,
+    "fixed"
+   ],
+   "title": "S. Fit surfels to photos (S2) \u2014 \u2248 3-8 min"
+  },
+  {
+   "id": 21,
+   "type": "PreviewImage",
+   "pos": [
+    2600,
+    260
+   ],
+   "size": [
+    760,
+    380
+   ],
+   "flags": {},
+   "order": 21,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "images",
+     "type": "IMAGE",
+     "link": 31
+    }
+   ],
+   "outputs": [],
+   "properties": {
+    "Node name for S&R": "PreviewImage"
+   },
+   "widgets_values": [],
+   "title": "S. Photos (top) vs surfel renders (bottom)"
+  },
+  {
+   "id": 22,
+   "type": "PreviewAny",
+   "pos": [
+    2600,
+    660
+   ],
+   "size": [
+    360,
+    300
+   ],
+   "flags": {},
+   "order": 22,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "source",
+     "type": "*",
+     "link": 32
+    }
+   ],
+   "outputs": [
+    {
+     "name": "STRING",
+     "type": "STRING",
+     "links": []
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "PreviewAny"
+   },
+   "widgets_values": [],
+   "title": "S. Surfel fit report"
+  },
+  {
+   "id": 23,
+   "type": "SaveGLB",
+   "pos": [
+    2980,
+    660
+   ],
+   "size": [
+    480,
+    480
+   ],
+   "flags": {},
+   "order": 23,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "mesh",
+     "type": "MESH",
+     "link": 33
+    }
+   ],
+   "outputs": [],
+   "properties": {
+    "Node name for S&R": "SaveGLB"
+   },
+   "widgets_values": [
+    "ysda/v2_4"
+   ],
+   "title": "Final model (GLB, upright, S2)"
+  },
+  {
+   "id": 24,
+   "type": "SaveGLB",
+   "pos": [
+    2980,
+    1160
+   ],
+   "size": [
+    480,
+    480
+   ],
+   "flags": {},
+   "order": 24,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "mesh",
+     "type": "FILE_3D_PLY",
+     "link": 34
+    }
+   ],
+   "outputs": [],
+   "properties": {
+    "Node name for S&R": "SaveGLB"
+   },
+   "widgets_values": [
+    "ysda/v2_4_surfels"
+   ],
+   "title": "S. Surfels as a splat (.ply, view only)"
+  }
+ ],
+ "links": [
+  [
+   1,
+   2,
+   0,
+   4,
+   0,
+   "BACKGROUND_REMOVAL"
+  ],
+  [
+   2,
+   1,
+   0,
+   4,
+   1,
+   "IMAGE"
+  ],
+  [
+   3,
+   1,
+   0,
+   5,
+   0,
+   "IMAGE"
+  ],
+  [
+   4,
+   4,
+   0,
+   5,
+   1,
+   "MASK"
+  ],
+  [
+   5,
+   1,
+   1,
+   5,
+   2,
+   "MASK"
+  ],
+  [
+   6,
+   5,
+   0,
+   6,
+   0,
+   "IMAGE"
+  ],
+  [
+   7,
+   3,
+   0,
+   7,
+   0,
+   "DA3_MODEL"
+  ],
+  [
+   8,
+   1,
+   0,
+   7,
+   1,
+   "IMAGE"
+  ],
+  [
+   9,
+   7,
+   0,
+   8,
+   0,
+   "DA3_GEOMETRY"
+  ],
+  [
+   10,
+   4,
+   0,
+   8,
+   1,
+   "MASK"
+  ],
+  [
+   11,
+   1,
+   1,
+   8,
+   2,
+   "MASK"
+  ],
+  [
+   12,
+   1,
+   2,
+   8,
+   3,
+   "YSDA_NAMES"
+  ],
+  [
+   13,
+   8,
+   3,
+   9,
+   0,
+   "*"
+  ],
+  [
+   14,
+   4,
+   0,
+   10,
+   0,
+   "MASK"
+  ],
+  [
+   15,
+   1,
+   1,
+   10,
+   1,
+   "MASK"
+  ],
+  [
+   16,
+   1,
+   2,
+   10,
+   2,
+   "YSDA_NAMES"
+  ],
+  [
+   17,
+   10,
+   1,
+   11,
+   0,
+   "IMAGE"
+  ],
+  [
+   18,
+   10,
+   0,
+   12,
+   0,
+   "YSDA_DIR"
+  ],
+  [
+   19,
+   12,
+   1,
+   18,
+   0,
+   "MESH"
+  ],
+  [
+   20,
+   18,
+   1,
+   19,
+   0,
+   "*"
+  ],
+  [
+   21,
+   18,
+   0,
+   13,
+   0,
+   "MESH"
+  ],
+  [
+   22,
+   18,
+   0,
+   14,
+   0,
+   "MESH"
+  ],
+  [
+   23,
+   8,
+   0,
+   14,
+   1,
+   "DA3_GEOMETRY"
+  ],
+  [
+   24,
+   8,
+   1,
+   14,
+   2,
+   "MASK"
+  ],
+  [
+   25,
+   8,
+   2,
+   14,
+   3,
+   "MASK"
+  ],
+  [
+   26,
+   1,
+   2,
+   14,
+   4,
+   "YSDA_NAMES"
+  ],
+  [
+   27,
+   14,
+   1,
+   15,
+   0,
+   "IMAGE"
+  ],
+  [
+   28,
+   14,
+   2,
+   16,
+   0,
+   "*"
+  ],
+  [
+   29,
+   14,
+   0,
+   17,
+   0,
+   "MESH"
+  ],
+  [
+   30,
+   14,
+   3,
+   20,
+   0,
+   "YSDA_FIT"
+  ],
+  [
+   31,
+   20,
+   2,
+   21,
+   0,
+   "IMAGE"
+  ],
+  [
+   32,
+   20,
+   3,
+   22,
+   0,
+   "*"
+  ],
+  [
+   33,
+   20,
+   0,
+   23,
+   0,
+   "MESH"
+  ],
+  [
+   34,
+   20,
+   1,
+   24,
+   0,
+   "FILE_3D_PLY"
+  ]
+ ],
+ "groups": [
+  {
+   "title": "0/A. Photos + masks",
+   "bounding": [
+    20,
+    20,
+    820,
+    680
+   ],
+   "color": "#3f789e"
+  },
+  {
+   "title": "B. Reconstruction: DA3 + COLMAP cameras",
+   "bounding": [
+    820,
+    20,
+    380,
+    900
+   ],
+   "color": "#b58b2a"
+  },
+  {
+   "title": "G. Generation: UniForge3D + repair",
+   "bounding": [
+    1240,
+    20,
+    420,
+    1780
+   ],
+   "color": "#a1309b"
+  },
+  {
+   "title": "F. Fusion: register + photo colours",
+   "bounding": [
+    1660,
+    20,
+    900,
+    1240
+   ],
+   "color": "#2a6b8e"
+  },
+  {
+   "title": "S. Surfels fitted to the photos (S2)",
+   "bounding": [
+    2580,
+    20,
+    900,
+    1640
+   ],
+   "color": "#3d8a4a"
+  }
+ ],
+ "config": {},
+ "extra": {},
+ "version": 0.4
+}

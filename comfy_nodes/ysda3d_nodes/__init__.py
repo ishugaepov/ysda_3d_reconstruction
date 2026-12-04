@@ -595,8 +595,8 @@ class YSDAFitGeneratedMesh:
             "register_iters": ("INT", {"default": 300, "min": 0, "max": 2000}),
         }}
 
-    RETURN_TYPES = ("MESH", "IMAGE", "STRING")
-    RETURN_NAMES = ("mesh", "preview", "report")
+    RETURN_TYPES = ("MESH", "IMAGE", "STRING", "YSDA_FIT")
+    RETURN_NAMES = ("mesh", "preview", "report", "fit")
     FUNCTION = "run"
     CATEGORY = CATEGORY + "/v2"
     DESCRIPTION = ("Culls hidden faces of a raw (open) generated mesh, fits a 7-DoF similarity to the masks in all COLMAP-"
@@ -655,10 +655,90 @@ class YSDAFitGeneratedMesh:
                 gf = gf[:, [0, 2, 1]]
             normals = recon.vertex_normals(disp, gf)[None]    # smooth shading in viewers
         out = MESH(disp[None], gf[None], vertex_colors=cols[None], normals=normals)
-        return out, torch.cat(tiles, 1)[None], json.dumps(report, indent=1)
+        # everything the S2 surfel fit needs, in the cameras' frame (YSDA Fit Surfels)
+        fit = {"verts": wv, "faces": gf, "colors": cols, "gen_colors": gc, "K": K, "E": E, "dist": dist,
+               "images": images, "masks": masks, "R_up": R_up, "floor_y": floor[1] if floor else None}
+        return out, torch.cat(tiles, 1)[None], json.dumps(report, indent=1), fit
+
+
+def _display_similarity(verts, R_up, floor_y):
+    """The similarity of recon.to_display_upright for these vertices: x -> scale·R_up·x + b."""
+    v = verts.float() @ R_up.float().T
+    c = torch.stack([v[:, 0].mean(), torch.tensor(float(floor_y) if floor_y is not None else float(v[:, 1].min())),
+                     v[:, 2].mean()])
+    scale = 1.0 / float((v - c).abs().max())
+    return R_up.float(), scale, -c * scale
+
+
+class YSDAFitSurfels:
+    """S2 of the 3DGS plan: Gaussian surfels on the registered generated mesh, fitted to the photos."""
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {"required": {
+            "fit": ("YSDA_FIT", {"tooltip": "fit output of YSDA Fit Generated Mesh To Photos"}),
+            "iterations": ("INT", {"default": 1500, "min": 0, "max": 20000,
+                                   "tooltip": "optimisation steps (one photo each); ~0.1-0.3 s per step on the M3 Max"}),
+            "view_dependence": (["auto", "0", "1", "2", "3"], {"default": "auto", "tooltip":
+                                "spherical-harmonic degree of the surfels' colour; auto: 3 with >= 12 photos, 1 with >= 5, else 0"}),
+            "seed": ("INT", {"default": 0, "min": 0, "max": 2 ** 31 - 1}),
+        }}
+
+    RETURN_TYPES = ("MESH", "FILE_3D_PLY", "IMAGE", "STRING")
+    RETURN_NAMES = ("mesh", "splat", "preview", "report")
+    FUNCTION = "run"
+    CATEGORY = CATEGORY + "/v2"
+    DESCRIPTION = ("S2 (06_plan_3dgs.md, journal 0020): places ~0.2-1.2 M flat Gaussians (surfels) on the registered mesh "
+                   "and fits them to the masked photos with a differentiable surface splatting renderer, together with "
+                   "a correction of the registration (similarity + smooth lattice), small per-photo camera and exposure "
+                   "corrections, and an alpha loss on the masks. Outputs: the mesh moved by the fit and coloured from the "
+                   "photos (GLB deliverable), the surfels as a 3DGS splat (.ply, for viewing), and a preview "
+                   "(photos / surfel renders).")
+
+    def run(self, fit, iterations, view_dependence, seed):
+        import comfy.model_management as mm
+        import comfy.utils
+        from comfy_api.latest._util.geometry_types import File3D
+        from ysda3d import generated, meshfix, splat, surfels
+
+        dev = "mps" if torch.backends.mps.is_available() else str(mm.get_torch_device())
+        pbar = comfy.utils.ProgressBar(max(1, iterations))
+        v, f, K, E, images, masks = (fit[k] for k in ("verts", "faces", "K", "E", "images", "masks"))
+        dist = fit["dist"]
+        # ComfyUI runs nodes under inference_mode; the fit needs autograd on fresh tensors (journal 0012)
+        with torch.inference_mode(False), torch.enable_grad():
+            args = [x.clone() for x in (v, f, fit["colors"], K, E)] + [dist.clone() if dist is not None else None] \
+                + [images.clone(), masks.clone()]
+            sh = None if view_dependence == "auto" else int(view_dependence)
+            d = surfels.fit(*args, iters=iterations, sh_degree=sh, seed=seed, device=dev,
+                            log=lambda *a: None, progress=lambda i, n: pbar.update_absolute(i, n))
+        with torch.no_grad():
+            vb, _ = surfels.bake_mesh(d, v, f)
+            cols, obs = generated.recolour_from_photos(vb, f, fit["gen_colors"], K, E, images, masks, dist=dist,
+                                                       abs_cos=True)
+            A, sc, b = _display_similarity(vb, fit["R_up"], fit["floor_y"])
+            disp = sc * vb @ A.T + b
+            gf = f
+            if meshfix.signed_volume(disp, gf) < 0:
+                gf = gf[:, [0, 2, 1]]
+            mesh = MESH(disp[None], gf[None], vertex_colors=cols[None], normals=recon.vertex_normals(disp, gf)[None])
+            path = os.path.join(folder_paths.get_temp_directory(), f"ysda_surfels_{os.getpid()}_{seed}.ply")
+            splat.save_ply(splat.transform(surfels.to_splat(d), A, sc, b), path)
+            S, H, W = masks.shape
+            idx = sorted(set(np.linspace(0, S - 1, min(S, 6)).round().astype(int).tolist()))
+            Ec = surfels.corrected_cameras(d, E)
+            tiles = []
+            for i in idx:
+                img, _ = surfels.render_view(d, v, f, K[i], Ec[i], recon._k1(dist, i), H, W, device=dev)
+                tiles.append(torch.cat([images[i], img], 0))
+        report = {"surfels": int(len(d["color"])), "seconds": d["seconds"], "observed_fraction": round(obs, 3),
+                  "registration_correction": d["similarity"],
+                  "train_psnr_last": [round(h[1], 2) for h in d["history"][-3:]]}
+        return mesh, File3D(path), torch.cat(tiles, 1)[None], json.dumps(report, indent=1)
 
 
 NODE_CLASS_MAPPINGS = {
+    "YSDAFitSurfels": YSDAFitSurfels,
     "YSDARepairGeneratedMesh": YSDARepairGeneratedMesh,
     "YSDAFitGeneratedMesh": YSDAFitGeneratedMesh,
     "YSDAPrepareUniForge3DInputs": YSDAPrepareUniForge3DInputs,
@@ -674,6 +754,7 @@ NODE_CLASS_MAPPINGS = {
     "YSDAReconstructMesh": YSDAReconstructMesh,
 }
 NODE_DISPLAY_NAME_MAPPINGS = {
+    "YSDAFitSurfels": "YSDA Fit Surfels To Photos (S2, 3DGS)",
     "YSDARepairGeneratedMesh": "YSDA Repair Generated Mesh (close holes)",
     "YSDAFitGeneratedMesh": "YSDA Fit Generated Mesh To Photos (v2.2 + v2.3)",
     "YSDAPrepareUniForge3DInputs": "YSDA Prepare UniForge3D Inputs (v2)",

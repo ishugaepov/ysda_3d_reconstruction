@@ -41,6 +41,8 @@ def _stage_threads():
         torch.set_num_threads(threads)
 
 
+S2_DEVICE = "mps" if torch.backends.mps.is_available() else "cpu"
+
 BRUSH_VERSION = "0.3.0"
 BRUSH = os.path.expanduser(os.environ.get("YSDA_BRUSH",
                            "~/src/brush-v0.3.0/app/brush-app-aarch64-apple-darwin/brush_app"))
@@ -226,6 +228,20 @@ class Case:
         self.timings["splat_brush"] = round(time.time() - t0, 1)
         return ply
 
+    def surfel_fit(self, iters: int = 1500):
+        """S2 (plan 06 §3.2): surfels on the registered, repaired generated mesh, fitted to the training photos together
+        with a warp of the registration (similarity + smooth lattice) and per-photo camera and exposure corrections
+        (ysda3d/surfels.py). Fitted on the GPU and cached."""
+        from . import surfels
+        rc, r, g = self.recoloured(True)
+        _, _, deps = self.registered(True)
+
+        def run():
+            return surfels.fit(r["v"], g["f"], rc["photo"], self.t(self.K), self.t(self.E), self.t(self.dist),
+                               self.t(self.images), self.t(self.masks), iters=iters, device=S2_DEVICE, log=lambda *a: None)
+        key = {**deps, "iters": iters, "s2": bench.code_hash("surfels", "synth")}
+        return self.cached("surfels", key, run), r, g, key
+
     def gt_in_sfm(self):
         """Ground-truth mesh (synthetic examples) moved into the COLMAP frame, plus the similarity used."""
         gt = np.load(os.path.join(bench.example_dir(self.ex), "gt", "mesh.npz"))
@@ -317,15 +333,51 @@ def _m_splat_mesh(c):
     return r["v"], r["f"], r["c"]
 
 
+class Renderable:
+    """A model that is scored by rendering it: render(K, E, k1, H, W) -> (image (H,W,3), alpha (H,W)), and
+    splat() -> a standard 3DGS dict (splat.load_ply's format) for viewing copies and orbit pictures."""
+
+    def __init__(self, render, splat):
+        self.render, self.splat = render, splat
+
+
 def _s_splat_dense(c):
     from . import splat
     ply = c.splat_brush()
-    return splat.load_ply(ply), bench.file_hash(ply)
+    sp = splat.load_ply(ply)
+    return Renderable(lambda K, E, k1, H, W: splat.render(sp, K, E, H, W, k1=k1), lambda: sp), bench.file_hash(ply)
+
+
+def _s_fused_splat(c):
+    from . import surfels
+    d, r, g, key = c.surfel_fit()
+    v, f = r["v"].float(), g["f"].long()
+    ident = hashlib.sha256(json.dumps(key, sort_keys=True).encode()).hexdigest()[:16]
+    return Renderable(lambda K, E, k1, H, W: surfels.render_view(d, v, f, K, E, k1, H, W, device=S2_DEVICE),
+                      lambda: surfels.to_splat(d)), ident
+
+
+def _m_fused_splat_mesh(c):
+    """S2 as a mesh, the GLB deliverable: the generated mesh moved by the fitted warp and normal offsets, then
+    coloured from the photos exactly like v2.3.1 (a transfer of the surfels' colours blurs, and least-squares
+    vertex colours overfit the training photos; journal 0020)."""
+    from . import surfels
+    d, r, g, key = c.surfel_fit()
+
+    def run():
+        vb, _ = surfels.bake_mesh(d, r["v"], g["f"])
+        col, _ = generated.recolour_from_photos(vb, g["f"], g["c"], c.t(c.K), c.t(c.E), c.t(c.images), c.t(c.masks),
+                                                dist=c.t(c.dist), abs_cos=True)
+        return {"v": vb, "c": col}
+    m = c.cached("surfels_mesh", {**key, "bake": bench.code_hash("surfels", "generated")}, run)
+    return m["v"], g["f"], m["c"]
 
 
 # splat methods return (splat dict, identity hash) and are scored by rendering the splat itself
 SPLAT_METHODS = {
     "splat_dense": ("S1: object splat (Brush, 10k steps) on COLMAP/DA3 cameras, training photos only", _s_splat_dense),
+    "fused_splat": ("S2: surfels on the registered generated mesh, fitted with a registration warp and per-photo "
+                    "camera/exposure corrections, rendered", _s_fused_splat),
 }
 
 METHODS = {
@@ -337,6 +389,8 @@ METHODS = {
     "fused_v2_3_1": ("v2.3.1 (current): repaired mesh, registered, photo colours", _m_fused_v231),
     "oracle_gt_mesh": ("reference, synthetic only: true mesh + photo colours", _m_oracle),
     "splat_dense_mesh": ("S1 mesh: points inside the splat's opaque Gaussians, narrow-band remesh, photo colours", _m_splat_mesh),
+    "fused_splat_mesh": ("S2 mesh: the generated mesh moved by the S2 warp and offsets, photo colours as v2.3.1",
+                         _m_fused_splat_mesh),
 }
 
 
@@ -367,13 +421,12 @@ def render_mesh(v, f, col, K, E, k1: float, H: int, W: int, near: float = 1e-4):
     return img, cov
 
 
-def photo_metrics_splat(c, sp, views):
-    """Same metrics as photo_metrics, from renders of a splat (coverage = alpha > 0.5)."""
-    from . import splat
+def photo_metrics_splat(c, model, views):
+    """Same metrics as photo_metrics, from renders of a Renderable (coverage = alpha > 0.5)."""
     S, H, W = c.masks.shape
     ious, full, covd, cover = [], [], [], []
     for i in views:
-        img, alpha = splat.render(sp, c.K[i], c.E[i], H, W, k1=recon._k1(c.dist, i))
+        img, alpha = model.render(c.K[i], c.E[i], recon._k1(c.dist, i), H, W)
         cov = alpha > 0.5
         m = c.masks[i] >= 0.5
         ious.append(float((cov & m).sum()) / max(1, float((cov | m).sum())))

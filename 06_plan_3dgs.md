@@ -8,6 +8,11 @@ journals 0016–0017) and on what is already available on this Mac.*
 > - Most of that lead comes from covering the outline. On covered pixels it's a median +1.0 dB.
 > - Generation still wins on geometry (Chamfer 0.61 vs 1.56%), unseen sides and thin parts, and splats fail on the sparse monuments.
 > - **Decision: go to S2**, with the S1 splat as the appearance level to approach.
+>
+> **Status, 2026-12-04 (later):** S2 is done ([journal 0020](journal/0020_3dgs-s2-surfels-on-generated-mesh.md)) and passes its test.
+> - Held-out PSNR 25.4 dB against 18.0 for v2.3.1 (wins 6 of 6) and 23.0 for the S1 splat (better on 5 of 6), IoU 0.984.
+> - The GLB form gains 2.5 dB and is the best mesh on all nine examples, the monuments included.
+> - In ComfyUI it's group S of workflow v2.4. Next: S3, cameras for sparse captures.
 
 ## 0. Summary
 - **What 3DGS is.** A photoreal 3D representation made of a few hundred thousand to a few million coloured, semi-transparent 3D Gaussians. They are optimised by gradient descent until their renders match calibrated photos, and they render in real time.
@@ -201,7 +206,7 @@ photos ─ A. masks ─ B. cameras (COLMAP | DA3 fallback) ───────
 |---|---|---|---|
 | **S0** | Install Brush; export a COLMAP model + RGBA for the toy; train; view in ComfyUI; render held-out views | ½ day | a toy splat, with held-out PSNR measured |
 | **S1** | Object splats on the dense benchmark examples; the three mesh options; `splat_*` methods | 1 day | a table vs v1.2 / v2.3.1, incl. geometry on GSO |
-| **S2** | Gaussians on the generated mesh (PyTorch, MPS), camera and exposure corrections | 2–3 days | beats v2.3.1 on held-out PSNR without losing IoU on the main set; paired wins ≥ 4/6 |
+| **S2** | Gaussians on the generated mesh (PyTorch, MPS), camera and exposure corrections | 2–3 days | beats v2.3.1 on held-out PSNR without losing IoU on the main set; paired wins ≥ 4/6 — **done** (#0020): 6/6, +6.9 dB median |
 | **S3** | Sparse captures: S2 from DA3 cameras on the monuments; optionally pose-free initialisation | 1–2 days | camera check ≥ 0.8 after refinement, so the monument scores mean something |
 | **S4** | NBV from splat coverage / Fisher information | 2 days | ranked suggested views with previews in ComfyUI |
 

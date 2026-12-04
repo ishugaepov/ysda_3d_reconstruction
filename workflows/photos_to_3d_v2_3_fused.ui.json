@@ -1,5 +1,5 @@
 {
- "id": "99716e58-af36-4d8f-97b2-50356e9d673c",
+ "id": "6e4109ec-445d-4ff4-9ba6-6e5f9c0c6974",
  "revision": 0,
  "last_node_id": 19,
  "last_link_id": 29,
@@ -625,6 +625,11 @@
      "links": [
       28
      ]
+    },
+    {
+     "name": "fit",
+     "type": "YSDA_FIT",
+     "links": []
     }
    ],
    "properties": {

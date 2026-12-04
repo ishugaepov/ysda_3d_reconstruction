@@ -6,6 +6,7 @@
   python3 scripts/make_workflow.py workflows/photos_to_mesh_v1_2.ui.json --v12            # v1.2: + upright output
   python3 scripts/make_workflow.py workflows/photos_to_3d_v2_uniforge3d.ui.json --v2      # v2: UniForge3D
   python3 scripts/make_workflow.py workflows/photos_to_3d_v2_3_fused.ui.json --v23        # v2.3: UniForge3D + repair, registration + photo colours
+  python3 scripts/make_workflow.py workflows/photos_to_3d_v2_4_surfels.ui.json --v24      # v2.4: v2.3 + S2 surfel fit (3DGS plan)
 """
 import json
 import sys
@@ -35,8 +36,10 @@ def link(src, out_idx, dst, in_name, type_):
 
 X0, X1, X2, X3 = 40, 420, 840, 1300
 
-if "--v23" in sys.argv:
+if "--v23" in sys.argv or "--v24" in sys.argv:
     # v2.3: reconstruction (DA3 + COLMAP cameras) + generation (UniForge3D), fused by registration + photo colours
+    # v2.4: + S. the S2 surfel fit on top of F (06_plan_3dgs.md, journal 0020)
+    v24 = "--v24" in sys.argv
     load = node(1, "YSDALoadImageFolder", [X0, 80], [320, 110], ["toy", 1024],
                 [("images", "IMAGE"), ("valid_mask", "MASK"), ("names", "YSDA_NAMES")])
     bgm = node(2, "LoadBackgroundRemovalModel", [X0, 260], [320, 60], ["birefnet.safetensors"],
@@ -81,7 +84,7 @@ if "--v23" in sys.argv:
     link(rep, 0, save_gen, "mesh", "MESH")
     # fusion: register + photo colours
     fit = node(14, "YSDAFitGeneratedMesh", [X3 + 380, 80], [380, 230], ["IMG_4505", "photos (v2.3)", 300],
-               [("mesh", "MESH"), ("preview", "IMAGE"), ("report", "STRING")],
+               [("mesh", "MESH"), ("preview", "IMAGE"), ("report", "STRING"), ("fit", "YSDA_FIT")],
                title="F. Fit generated mesh to photos (v2.2 registration + v2.3 photo colours)")
     link(rep, 0, fit, "mesh", "MESH"); link(ref, 0, fit, "da3_geometry", "DA3_GEOMETRY")
     link(ref, 1, fit, "object_mask", "MASK"); link(ref, 2, fit, "valid_mask", "MASK"); link(load, 2, fit, "names", "YSDA_NAMES")
@@ -89,14 +92,31 @@ if "--v23" in sys.argv:
     link(fit, 1, pv_fit, "images", "IMAGE")
     txt_fit = node(16, "PreviewAny", [X3 + 380, 740], [360, 300], [], [("STRING", "STRING")], title="F. Registration report")
     link(fit, 2, txt_fit, "source", "*")
-    save = node(17, "SaveGLB", [X3 + 760, 740], [480, 480], ["ysda/v2_3"], [], title="Final model (GLB, upright)")
+    save = node(17, "SaveGLB", [X3 + 760, 740], [480, 480], ["ysda/v2_3"], [],
+                title="F. v2.3 model (GLB, upright)" if v24 else "Final model (GLB, upright)")
     link(fit, 0, save, "mesh", "MESH")
+    X4 = X3 + 1300
+    if v24:
+        s2 = node(20, "YSDAFitSurfels", [X4, 80], [400, 150], [1500, "auto", 0, "fixed"],
+                  [("mesh", "MESH"), ("splat", "FILE_3D_PLY"), ("preview", "IMAGE"), ("report", "STRING")],
+                  title="S. Fit surfels to photos (S2) — ≈ 3-8 min")
+        link(fit, 3, s2, "fit", "YSDA_FIT")
+        pv_s2 = node(21, "PreviewImage", [X4, 260], [760, 380], [], [], title="S. Photos (top) vs surfel renders (bottom)")
+        link(s2, 2, pv_s2, "images", "IMAGE")
+        txt_s2 = node(22, "PreviewAny", [X4, 660], [360, 300], [], [("STRING", "STRING")], title="S. Surfel fit report")
+        link(s2, 3, txt_s2, "source", "*")
+        save_s2 = node(23, "SaveGLB", [X4 + 380, 660], [480, 480], ["ysda/v2_4"], [], title="Final model (GLB, upright, S2)")
+        link(s2, 0, save_s2, "mesh", "MESH")
+        save_sp = node(24, "SaveGLB", [X4 + 380, 1160], [480, 480], ["ysda/v2_4_surfels"], [],
+                       title="S. Surfels as a splat (.ply, view only)")
+        link(s2, 1, save_sp, "mesh", "FILE_3D_PLY")
     groups = [
         {"title": "0/A. Photos + masks", "bounding": [X0 - 20, 20, 820, 680], "color": "#3f789e"},
         {"title": "B. Reconstruction: DA3 + COLMAP cameras", "bounding": [X2 - 20, 20, 380, 900], "color": "#b58b2a"},
         {"title": "G. Generation: UniForge3D + repair", "bounding": [X3 - 60, 20, 420, 1780], "color": "#a1309b"},
         {"title": "F. Fusion: register + photo colours", "bounding": [X3 + 360, 20, 900, 1240], "color": "#2a6b8e"},
-    ]
+    ] + ([{"title": "S. Surfels fitted to the photos (S2)", "bounding": [X4 - 20, 20, 900, 1640], "color": "#3d8a4a"}]
+         if v24 else [])
     nodes.sort(key=lambda n: n["id"])
     wf = {"id": str(uuid.uuid4()), "revision": 0, "last_node_id": max(n["id"] for n in nodes),
           "last_link_id": len(links), "nodes": nodes, "links": links, "groups": groups, "config": {}, "extra": {},

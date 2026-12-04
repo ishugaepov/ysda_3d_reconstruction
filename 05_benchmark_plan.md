@@ -40,6 +40,8 @@ Every method sees only the training photos and returns a coloured mesh in the ex
 | `oracle_gt_mesh` | reference, synthetic only: the true mesh, coloured from the photos the same way. Its gap to the fused methods is what geometry still costs |
 | `splat_dense_mesh` | S1 of the 3DGS plan (#0019): a mesh from the Brush splat (points inside its opaque Gaussians, narrow-band remesh), photo colours |
 | `splat_dense` (`SPLAT_METHODS`) | S1: the object splat itself (Brush, 10k steps, training photos as RGBA), scored by rendering it with `splat.render` |
+| `fused_splat` (`SPLAT_METHODS`) | S2 (#0020): surfels on the registered generated mesh, fitted to the training photos with a registration warp and per-photo camera/exposure corrections, scored with their own renderer |
+| `fused_splat_mesh` | S2's GLB form: the generated mesh moved by that fit, photo colours as v2.3.1 |
 
 ## 3. Metrics
 - All scores come from **exact renders**: a z-buffer triangle rasteriser with perspective-correct vertex colours and COLMAP's lens distortion. The older `diagnostics.*` checks splat points 2 px wide, which caps an exact shape near IoU 0.96 and favours shrunken meshes. Benchmark numbers therefore differ from journals ≤ 0015.
