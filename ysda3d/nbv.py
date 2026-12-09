@@ -21,7 +21,7 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from . import recon, surfels
+from . import bench, recon, surfels
 
 SECTORS = ["front", "front-right", "right", "back-right", "back", "back-left", "left", "front-left"]
 RANK_COLOURS = [(0.90, 0.10, 0.10), (0.98, 0.50, 0.05), (0.90, 0.75, 0.05), (0.55, 0.25, 0.75), (0.10, 0.55, 0.85)]
@@ -41,6 +41,7 @@ class Scene:
     R_up: torch.Tensor           # rows: right, up, front (front = towards the first photo)
     floor_y: float               # floor height in the upright frame (y = up · x)
     device: str = "mps"
+    groups: list | None = None   # which photos feature matching linked (e.g. all of COLMAP's model); None: estimate
 
     def __post_init__(self):
         self.sf, self.G = surfels.load(self.d, self.device)
@@ -49,6 +50,7 @@ class Scene:
         with torch.no_grad():
             self.vw = self.G.points(self.v.float().to(self.device)).cpu()       # the S2-warped mesh
             self.X = self.G.points(self.sf.positions()).cpu()                   # surfel centres, world frame
+            self.N = F.normalize(self.G.sim.vectors(self.sf.normal), dim=-1).cpu()  # surfel normals
         self.S, self.H, self.W = self.masks.shape
         up = self.R_up[1]
         hy = self.vw @ up
@@ -58,16 +60,21 @@ class Scene:
 
 
 def scene_from_case(c, device: str = "mps") -> Scene:
-    """A benchmark example (bench_eval.Case) with a cached S2 fit -> Scene."""
+    """A benchmark example (bench_eval.Case) with a cached S2 fit -> Scene. COLMAP's cameras mean every photo was
+    registered in one model; with the DA3 fallback (cameras.json, journal 0017) the groups are estimated."""
+    import json
     d, r, g, _ = c.surfel_fit()
     tr = c.train
     floor = c.floor()
     R_up = recon.upright_frame(c.t(c.E), floor[0] if floor else None, c.anchor).float()
     v = r["v"].float()
     floor_y = float(floor[1]) if floor else float((v @ R_up[1]).min())
+    cams = os.path.join(bench.work_dir(c.ex), "cameras.json")
+    da3 = os.path.exists(cams) and json.load(open(cams)).get("source", "").startswith("DA3")
     return Scene(d, v, g["f"].long(), c.K[tr].float(), surfels.corrected_cameras(d, c.E[tr]),
                  [recon._k1(c.dist, i) for i in tr], c.masks[tr].float(),
-                 [os.path.splitext(c.names[i])[0] for i in tr], R_up, floor_y, device)
+                 [os.path.splitext(c.names[i])[0] for i in tr], R_up, floor_y, device,
+                 None if da3 else [0] * len(tr))
 
 
 def _scale_K(K: torch.Tensor, ds: int) -> torch.Tensor:
@@ -136,15 +143,13 @@ def information(sc: Scene, ds: int = 2, beta: float = 0.5) -> Information:
     return Information(M, lam, vis, [sc.C[j] for j in range(sc.S)], beta)
 
 
-def candidates(sc: Scene, n: int = 600, h_max: float | None = None, el_max: float = 80.0, margin: float = 0.05):
+def candidates(sc: Scene, n: int = 600, h_max: float | None = None, el_max: float = 85.0, margin: float = 0.05):
     """Cameras on a sphere around the object centre at the photos' median distance, looking at the centre, with the
-    median lens; kept if the camera is above the floor (by `margin` object heights) and at most `h_max` object
-    heights above it (default: 1.25 x your highest photo)."""
+    median lens; kept if the camera is above the floor (by `margin` object heights) and, if `h_max` is given, at most
+    `h_max` object heights above it. By default there is no height limit."""
     up, right, front = sc.R_up[1], sc.R_up[0], sc.R_up[2]
     dist = float((sc.C - sc.centre).norm(dim=1).median())
     K = sc.K.median(0).values.float()
-    h_photos = (sc.C @ up - sc.floor_y) / sc.height
-    h_max = float(h_photos.max()) * 1.25 if h_max is None else h_max
     out = []
     for k in range(n):                                       # Fibonacci sphere
         zf = 1 - 2 * (k + 0.5) / n
@@ -155,7 +160,7 @@ def candidates(sc: Scene, n: int = 600, h_max: float | None = None, el_max: floa
         dvec = math.cos(el) * (math.sin(az) * right + math.cos(az) * front) + math.sin(el) * up
         Cw = sc.centre + dist * dvec
         h = (float(Cw @ up) - sc.floor_y) / sc.height
-        if h < margin or h > h_max:
+        if h < margin or (h_max is not None and h > h_max):
             continue
         z = F.normalize(sc.centre - Cw, dim=0)
         y = F.normalize(-up + (up @ z) * z, dim=0)
@@ -167,71 +172,153 @@ def candidates(sc: Scene, n: int = 600, h_max: float | None = None, el_max: floa
     return out
 
 
-def _registrable(sc: Scene, info: Information, sel, f, dirs, cos_min: float):
-    """Share of the candidate's view that one existing (or already suggested) photo sees within 30°, and which view
-    that is (index into info.centres: photos first, then earlier suggestions)."""
-    best, arg = 0.0, -1
+def _overlaps(sc: Scene, info: Information, sel, f, dirs, cos_min: float) -> torch.Tensor:
+    """For each view in info.centres (your photos, then earlier suggestions): the share of this view's pixels that
+    show surface the other view also sees, from within max_angle (what feature matching needs)."""
     X = sc.X[sel]
     tot = float(f.sum()) + 1e-9
+    out = torch.zeros(len(info.centres))
     for j, Cj in enumerate(info.centres):
         seen = info.vis[sel, j]
-        if not bool(seen.any()):
+        if bool(seen.any()):
+            cos = (F.normalize(X - Cj, dim=-1) * dirs).sum(-1)
+            out[j] = float((f * (seen & (cos > cos_min)).float()).sum()) / tot
+    return out
+
+
+def photo_components(sc: Scene, info: Information, cos_min: float = math.cos(math.radians(45.0)),
+                     min_share: float = 0.1) -> list:
+    """Groups of your photos that feature matching could link: two photos are linked if either sees at least
+    `min_share` of its visible surface in the other from within acos(cos_min). The defaults (45°, 10%) reproduce
+    COLMAP's outcome on the benchmark: one group wherever it registered every photo, 2-3 on the monuments where it
+    failed. (New suggestions must meet the stricter 30° / 30%, a safety margin.) Uses sc.groups if known."""
+    if sc.groups is not None:
+        return list(sc.groups)
+    S = sc.S
+    parent = list(range(S))
+
+    def root(a):
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        return a
+    for j in range(S):
+        idx = torch.nonzero(info.vis[:, j]).squeeze(1)
+        if len(idx) == 0:
             continue
-        cos = (F.normalize(X - Cj, dim=-1) * dirs).sum(-1)
-        share = float((f * (seen & (cos > cos_min)).float()).sum()) / tot
-        if share > best:
-            best, arg = share, j
-    return best, arg
+        dj = F.normalize(sc.X[idx] - sc.C[j], dim=-1)
+        for k in range(S):
+            if k == j or root(j) == root(k):
+                continue
+            seen = info.vis[idx, k]
+            cos = (dj * F.normalize(sc.X[idx] - sc.C[k], dim=-1)).sum(-1)
+            if float((seen & (cos > cos_min)).float().mean()) >= min_share:
+                parent[root(j)] = root(k)
+    return [root(j) for j in range(S)]
+
+
+def _angle_between(a: torch.Tensor, b: torch.Tensor) -> float:
+    return math.degrees(math.acos(max(-1.0, min(1.0, float(F.normalize(a, dim=0) @ F.normalize(b, dim=0))))))
 
 
 def suggest(sc: Scene, info: Information, cands: list, k: int = 3, ds: int = 2, min_registrable: float = 0.3,
-            max_angle: float = 30.0, log=print):
-    """Greedy: the candidate with the largest expected information gain among the registrable ones, k times; each
-    pick's information is added before the next. Returns (suggestions, gain and registrability of every candidate
-    before the first pick)."""
+            max_angle: float = 30.0, bridging: str = "auto", w_bridge: float = 1.0, spread_deg: float = 0.0,
+            min_view_angle: float = 15.0, log=print):
+    """Greedy over the candidates, k times; each pick's information is added before the next.
+
+    Score: expected information gain (normalised by the round's best), among candidates that share at least
+    `min_registrable` of their view with a photo or an earlier pick within `max_angle`.
+    - bridging ("auto": when your photos fall into groups feature matching can't relate, as on sparse captures):
+      plus w_bridge x the progress towards another group, in steps of max_angle (1 = a gap closed by one step,
+      or two groups joined).
+    - spread_deg > 0 (only without bridging): fewer picks next to earlier ones (x 1 - exp(-(angle/spread_deg)²)).
+    Returns (suggestions, (gain, registrability, via) of every candidate before the first pick, the information
+    after the picks, and which surfels some candidate sees at least min_view_angle off the surface; the rest, e.g.
+    underneath, can't be photographed from above the floor and is ignored)."""
     H, W = sc.H // ds, sc.W // ds
     cos_min = math.cos(math.radians(max_angle))
     obs = []
+    observable = torch.zeros(len(sc.X), dtype=torch.bool)
+    sin_min = math.sin(math.radians(min_view_angle))
     for cand in cands:
         sel, f, dirs, _ = observe(sc, _scale_K(cand["K"], ds), cand["E"], 0.0, H, W)
+        observable[sel[(sc.N[sel] * dirs).sum(-1).abs() >= sin_min]] = True
         obs.append((sel.int(), f.half(), dirs.half()))
+    comp = photo_components(sc, info)
+    groups = len(set(comp))
+    use_bridge = bridging == "on" or (bridging == "auto" and groups > 1)
+    log(f"{groups} group(s) of photos feature matching could relate; bridging {'on' if use_bridge else 'off'}")
+    view_dir = [F.normalize(c_ - sc.centre, dim=0) for c_ in info.centres]
     M = info.M.clone()
     u0 = info.uncertainty()
-    unseen = u0 > 0.8
+    unseen = (u0 > 0.8) & observable
     chosen, out, first = [], [], None
     for step in range(k):
         Minv = torch.linalg.inv(M + info.lam * torch.eye(4))
-        scores = []
+        raw = []
         for ci, (sel, f, dirs) in enumerate(obs):
             sel, f, dirs = sel.long(), f.float(), dirs.float()
             y = _y(dirs, info.beta)
             g = float(torch.log1p(f * torch.einsum("ni,nij,nj->n", y, Minv[sel], y)).sum())
-            reg, via = _registrable(sc, info, sel, f, dirs, cos_min)
-            scores.append((g, reg, via))
+            ov = _overlaps(sc, info, sel, f, dirs, cos_min)
+            raw.append((g, ov))
+        scores = [(g, float(ov.max()) if len(ov) else 0.0, int(ov.argmax()) if len(ov) else -1) for g, ov in raw]
         if first is None:
             first = scores
         ok = [ci for ci, (g, reg, _) in enumerate(scores) if ci not in chosen and reg >= min_registrable]
         if not ok:
             log("no registrable candidate left")
             break
-        best = max(ok, key=lambda ci: scores[ci][0])
+        gmax = max(scores[ci][0] for ci in ok) or 1.0
+        best, best_val, best_bridge = None, -1.0, 0.0
+        for ci in ok:
+            g, ov = raw[ci]
+            val, bridge = g / gmax, 0.0
+            dvc = F.normalize(cands[ci]["C"] - sc.centre, dim=0)
+            if use_bridge:
+                reached = {comp[j] for j in range(len(ov)) if ov[j] >= min_registrable}
+                if len(reached) >= 2:
+                    bridge = 1.0                                     # joins two groups
+                else:
+                    Vd = torch.stack(view_dir)
+                    ct = torch.tensor(comp)
+                    ga = Vd[ct == next(iter(reached))]
+                    for b in set(comp) - reached:
+                        gb = Vd[ct == b]
+                        d_ab = math.degrees(math.acos(float((ga @ gb.T).max().clamp(-1, 1))))
+                        d_vb = math.degrees(math.acos(float((gb @ dvc).max().clamp(-1, 1))))
+                        bridge = max(bridge, min(1.0, max(0.0, d_ab - d_vb) / max_angle))
+                val += w_bridge * bridge
+            elif spread_deg > 0 and chosen:
+                near = min(_angle_between(dvc, F.normalize(cands[c_]["C"] - sc.centre, dim=0)) for c_ in chosen)
+                val *= 1 - math.exp(-(near / spread_deg) ** 2)
+            if val > best_val:
+                best, best_val, best_bridge = ci, val, bridge
         sel, f, dirs = obs[best][0].long(), obs[best][1].float(), obs[best][2].float()
         y = _y(dirs, info.beta)
         M.index_add_(0, sel, f[:, None, None] * y[:, :, None] * y[:, None, :])
+        ov = raw[best][1]
+        via = int(ov.argmax())
+        reached = {comp[j] for j in range(len(ov)) if ov[j] >= min_registrable}
         newvis = torch.zeros(len(M), 1, dtype=torch.bool)
         newvis[sel] = True
         info = Information(info.M, info.lam, torch.cat([info.vis, newvis], 1), info.centres + [cands[best]["C"]], info.beta)
+        target = comp[via]
+        comp = [target if c_ in reached else c_ for c_ in comp] + [target]      # the pick joins (and links) groups
+        view_dir.append(F.normalize(cands[best]["C"] - sc.centre, dim=0))
         covered = float((unseen[sel] & (f > info.lam)).sum()) / max(1, int(unseen.sum()))
         chosen.append(best)
-        via = scores[best][2]
         out.append({"rank": step + 1, "candidate": best, "gain": scores[best][0], "registrable": scores[best][1],
                     "via": sc.names[via] if via < sc.S else f"#{via - sc.S + 1}", "covers_unseen": covered,
+                    "bridge": best_bridge, "joins": len(reached) >= 2, "groups_left": len(set(comp[:sc.S])),
                     **{x: cands[best][x] for x in ("az", "el", "height", "E", "K", "C")}})
-    return out, first, M
+    return out, first, M, observable
 
 
-def unseen_fraction(info: Information, M=None, threshold: float = 0.8) -> float:
-    return float((info.uncertainty(M) > threshold).float().mean())
+def unseen_fraction(info: Information, M=None, observable=None, threshold: float = 0.8) -> float:
+    """Share of the (observable) surface whose colour uncertainty is above `threshold` of the prior's."""
+    u = info.uncertainty(M) > threshold
+    return float(u[observable].float().mean()) if observable is not None else float(u.float().mean())
 
 
 # ------------------------------------------------------------------------------------------ text
@@ -267,22 +354,31 @@ def instructions(sc: Scene, sugg: list) -> str:
                      f"({_angle(s['az'], s['el'], near[1], near[2]):.0f}° away), {how} it. Same distance as your photos. "
                      f"Sees {100 * s['covers_unseen']:.0f}% of the surface no photo has seen yet. Overlaps "
                      f"{100 * s['registrable']:.0f}% with {s['via']}"
-                     + (f" (take it after {s['via']})." if s["via"].startswith("#") else "."))
+                     + (f" (take it after {s['via']})." if s["via"].startswith("#") else ".")
+                     + (" It links two groups of your photos." if s.get("joins") else
+                        " It steps into a gap between groups of your photos." if s.get("bridge", 0) > 0 else ""))
+    if sugg and sugg[0].get("groups") and sugg[0]["groups"] > 1:
+        lines.insert(1, f"Your photos fall into {sugg[0]['groups']} groups that feature matching can't link (too far "
+                        f"apart, too little shared view), so COLMAP can't put them in one model; the suggestions also close "
+                        f"those gaps, in steps of about 30°. Groups left after the suggestions: {sugg[-1]['groups_left']}.")
     return "\n".join(lines)
 
 
 # ------------------------------------------------------------------------------------------ visuals
 def heat(u: torch.Tensor) -> torch.Tensor:
-    """Uncertainty -> colour: green (seen well, u <= 0.3) - yellow - magenta (never seen, u = 1)."""
+    """Uncertainty -> colour: green (seen well, u <= 0.3) - yellow - magenta (never seen, u = 1); grey for NaN
+    (surface no camera above the floor can see, e.g. underneath: ignored)."""
     t = ((u - 0.3) / 0.7).clamp(0, 1)[:, None]
     lo, mid, hi = torch.tensor([0.15, 0.65, 0.3]), torch.tensor([0.98, 0.85, 0.2]), torch.tensor([0.85, 0.1, 0.45])
-    return torch.where(t < 0.5, lo + (mid - lo) * (t / 0.5), mid + (hi - mid) * ((t - 0.5) / 0.5))
+    c = torch.where(t < 0.5, lo + (mid - lo) * (t / 0.5), mid + (hi - mid) * ((t - 0.5) / 0.5))
+    return torch.where(torch.isnan(u)[:, None], torch.tensor([0.72, 0.72, 0.72]), c)
 
 
 def vertex_uncertainty(sc: Scene, u: torch.Tensor, k: int = 4) -> torch.Tensor:
+    """Per-vertex uncertainty from the k nearest surfels (NaN = ignored surface, if all k are)."""
     from scipy.spatial import cKDTree
     _, nn = cKDTree(sc.X.numpy()).query(sc.vw.numpy(), k=k)
-    return u[torch.from_numpy(nn).long()].mean(1)
+    return torch.nanmean(u[torch.from_numpy(nn).long()], dim=1)
 
 
 def display_similarity(sc: Scene):
@@ -457,17 +553,24 @@ def orbit_sheet(sc: Scene, rows: list, labels: list, size: int = 360):
     return sheet
 
 
-def run(sc: Scene, k: int = 3, h_max: float | None = None, n_candidates: int = 600, log=print) -> dict:
-    """All NBV outputs for one scene."""
+def run(sc: Scene, k: int = 3, h_max: float | None = None, n_candidates: int = 600, bridging: str = "auto",
+        spread_deg: float = 0.0, log=print) -> dict:
+    """All NBV outputs for one scene. Surface no candidate camera (above the floor) can see is ignored."""
     import time
     t0 = time.time()
     info = information(sc)
     cands = candidates(sc, n_candidates, h_max)
-    sugg, scores, M = suggest(sc, info, cands, k, log=log)
+    sugg, scores, M, observable = suggest(sc, info, cands, k, bridging=bridging, spread_deg=spread_deg, log=log)
+    groups = len(set(photo_components(sc, info)))
+    for s_ in sugg:
+        s_["groups"] = groups
+    nan = torch.tensor(float("nan"))
     u0, u1 = info.uncertainty(), info.uncertainty(M)
+    u0, u1 = torch.where(observable, u0, nan), torch.where(observable, u1, nan)
     uv0 = vertex_uncertainty(sc, u0)
-    out = {"suggestions": sugg, "scores": scores, "candidates": cands, "info": info,
-           "unseen_now": float((u0 > 0.8).float().mean()), "unseen_after": float((u1 > 0.8).float().mean()),
+    out = {"suggestions": sugg, "scores": scores, "candidates": cands, "info": info, "observable": observable,
+           "ignored": float(1 - observable.float().mean()), "groups": groups,
+           "unseen_now": float((u0[observable] > 0.8).float().mean()), "unseen_after": float((u1[observable] > 0.8).float().mean()),
            "u_now": u0, "u_after": u1, "u_vert_now": uv0, "u_vert_after": vertex_uncertainty(sc, u1),
            "instructions": instructions(sc, sugg)}
     out["map"] = where_to_stand(sc, cands, scores, sugg)

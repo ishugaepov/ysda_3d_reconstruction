@@ -1,5 +1,5 @@
 Your 37 photos were taken 52–74° above the horizontal (seen from the object's centre), from 2.0–2.1 object heights above the floor. Directions are as seen from your first photo (frame000001): 'right' = to its right.
 
-#1: front-left (293° around from the front), 42° up, 1.6 object heights above the floor; nearest photo frame000133 (28° away), lower than it. Same distance as your photos. Sees 14% of the surface no photo has seen yet. Overlaps 40% with frame000133.
-#2: left (287° around from the front), 15° up, 0.9 object heights above the floor; nearest photo frame000133 (55° away), lower than it. Same distance as your photos. Sees 37% of the surface no photo has seen yet. Overlaps 51% with #1 (take it after #1).
-#3: left (288° around from the front), -13° up, 0.1 object heights above the floor; nearest photo frame000133 (83° away), lower than it. Same distance as your photos. Sees 45% of the surface no photo has seen yet. Overlaps 49% with #2 (take it after #2).
+#1: front-left (293° around from the front), 42° up, 1.6 object heights above the floor; nearest photo frame000133 (28° away), lower than it. Same distance as your photos. Sees 16% of the surface no photo has seen yet. Overlaps 40% with frame000133.
+#2: left (287° around from the front), 15° up, 0.9 object heights above the floor; nearest photo frame000133 (55° away), lower than it. Same distance as your photos. Sees 44% of the surface no photo has seen yet. Overlaps 51% with #1 (take it after #1).
+#3: left (288° around from the front), -13° up, 0.1 object heights above the floor; nearest photo frame000133 (83° away), lower than it. Same distance as your photos. Sees 53% of the surface no photo has seen yet. Overlaps 49% with #2 (take it after #2).

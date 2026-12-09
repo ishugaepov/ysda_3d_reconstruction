@@ -657,7 +657,8 @@ class YSDAFitGeneratedMesh:
         out = MESH(disp[None], gf[None], vertex_colors=cols[None], normals=normals)
         # everything the S2 surfel fit needs, in the cameras' frame (YSDA Fit Surfels)
         fit = {"verts": wv, "faces": gf, "colors": cols, "gen_colors": gc, "K": K, "E": E, "dist": dist,
-               "images": images, "masks": masks, "R_up": R_up, "floor_y": floor[1] if floor else None}
+               "images": images, "masks": masks, "R_up": R_up, "floor_y": floor[1] if floor else None,
+               "names": view_names}
         return out, torch.cat(tiles, 1)[None], json.dumps(report, indent=1), fit
 
 
@@ -684,8 +685,8 @@ class YSDAFitSurfels:
             "seed": ("INT", {"default": 0, "min": 0, "max": 2 ** 31 - 1}),
         }}
 
-    RETURN_TYPES = ("MESH", "FILE_3D_PLY", "IMAGE", "STRING")
-    RETURN_NAMES = ("mesh", "splat", "preview", "report")
+    RETURN_TYPES = ("MESH", "FILE_3D_PLY", "IMAGE", "STRING", "YSDA_SURFELS")
+    RETURN_NAMES = ("mesh", "splat", "preview", "report", "surfels")
     FUNCTION = "run"
     CATEGORY = CATEGORY + "/v2"
     DESCRIPTION = ("S2 (06_plan_3dgs.md, journal 0020): places ~0.2-1.2 M flat Gaussians (surfels) on the registered mesh "
@@ -734,10 +735,70 @@ class YSDAFitSurfels:
         report = {"surfels": int(len(d["color"])), "seconds": d["seconds"], "observed_fraction": round(obs, 3),
                   "registration_correction": d["similarity"],
                   "train_psnr_last": [round(h[1], 2) for h in d["history"][-3:]]}
-        return mesh, File3D(path), torch.cat(tiles, 1)[None], json.dumps(report, indent=1)
+        floor_y = fit["floor_y"] if fit["floor_y"] is not None else float((v.float() @ fit["R_up"].float()[1]).min())
+        names = fit.get("names") or [f"photo {i + 1}" for i in range(len(E))]
+        surf = {"d": d, "v": v, "f": f, "K": K, "E": Ec, "dist": dist, "masks": masks, "names": list(names),
+                "R_up": fit["R_up"], "floor_y": float(floor_y)}
+        return mesh, File3D(path), torch.cat(tiles, 1)[None], json.dumps(report, indent=1), surf
+
+
+class YSDANextBestViews:
+    """Next-best-view suggestions (07_plan_nbv.md): where to take the next photos, shown four ways."""
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {"required": {
+            "surfels": ("YSDA_SURFELS", {"tooltip": "surfels output of YSDA Fit Surfels To Photos (S2)"}),
+            "suggestions": ("INT", {"default": 3, "min": 1, "max": 8, "tooltip": "how many next photos to suggest"}),
+            "spread_deg": ("FLOAT", {"default": 0.0, "min": 0.0, "max": 120.0, "step": 5.0, "tooltip":
+                                     "0: purely by expected gain (picks may form a chain, each registrable through the "
+                                     "previous one); > 0: fewer picks within about this angle of each other"}),
+            "bridging": (["auto", "on", "off"], {"default": "auto", "tooltip":
+                         "also close gaps between groups of photos COLMAP can't link (auto: only if there are such groups)"}),
+        }}
+
+    RETURN_TYPES = ("MESH", "IMAGE", "IMAGE", "IMAGE", "STRING")
+    RETURN_NAMES = ("scene", "where_to_stand", "previews", "uncertainty", "instructions")
+    FUNCTION = "run"
+    CATEGORY = CATEGORY + "/v2"
+    DESCRIPTION = ("Measures how well the photos pin down the colour of every part of the S2 model (one render per photo), "
+                   "tries ~300 camera positions around the object (photos' distance and lens, above the floor) and picks "
+                   "the next photos by expected information gain, keeping each one close enough to an existing photo (or "
+                   "an earlier pick) to be registered. Surface no camera above the floor can see (underneath) is ignored. "
+                   "Outputs: a 3D scene (model coloured by uncertainty, your photos as dark camera frustums, suggestions "
+                   "in red/orange/gold, floor), a top-down 'where to stand' map, previews of the suggested photos (unseen "
+                   "parts in magenta), the uncertainty from five sides, and written instructions.")
+
+    def run(self, surfels, suggestions, spread_deg, bridging):
+        from ysda3d import nbv
+
+        dev = "mps" if torch.backends.mps.is_available() else "cpu"
+        to_image = lambda im: torch.from_numpy(np.asarray(im.convert("RGB")).astype(np.float32) / 255.0)[None]  # noqa: E731
+        # autograd inside (pixel shares); ComfyUI runs nodes under inference_mode (journal 0012)
+        with torch.inference_mode(False), torch.enable_grad():
+            c = lambda x: x.clone() if torch.is_tensor(x) else x  # noqa: E731
+            d = {k: ({kk: c(vv) for kk, vv in val.items()} if isinstance(val, dict) else c(val))
+                 for k, val in surfels["d"].items()}
+            if d["G"].get("lattice") is not None:
+                d["G"]["lattice"] = {k: c(val) for k, val in d["G"]["lattice"].items()}
+            S = len(surfels["E"])
+            dist = surfels["dist"]
+            sc = nbv.Scene(d, c(surfels["v"]).float(), c(surfels["f"]).long(), c(surfels["K"]).float(),
+                           c(surfels["E"]).float(), [recon._k1(dist, i) for i in range(S)], c(surfels["masks"]).float(),
+                           list(surfels["names"]), c(surfels["R_up"]).float(), float(surfels["floor_y"]), dev,
+                           [0] * S)                                    # COLMAP registered every photo in one model
+            res = nbv.run(sc, k=suggestions, bridging=bridging, spread_deg=spread_deg, log=lambda *a: None)
+            V, Fq, C = res["scene"]
+        scene = MESH(V[None].float(), Fq[None].long(), vertex_colors=C[None].float())
+        header = (f"Surface (nearly) never photographed: {100 * res['unseen_now']:.0f}% now, "
+                  f"{100 * res['unseen_after']:.0f}% after these {len(res['suggestions'])} photos "
+                  f"({100 * res['ignored']:.0f}% is underneath or otherwise out of reach from above the floor: ignored).\n\n")
+        return (scene, to_image(res["map"]), to_image(res["previews"]), to_image(res["uncertainty"]),
+                header + res["instructions"])
 
 
 NODE_CLASS_MAPPINGS = {
+    "YSDANextBestViews": YSDANextBestViews,
     "YSDAFitSurfels": YSDAFitSurfels,
     "YSDARepairGeneratedMesh": YSDARepairGeneratedMesh,
     "YSDAFitGeneratedMesh": YSDAFitGeneratedMesh,
@@ -754,6 +815,7 @@ NODE_CLASS_MAPPINGS = {
     "YSDAReconstructMesh": YSDAReconstructMesh,
 }
 NODE_DISPLAY_NAME_MAPPINGS = {
+    "YSDANextBestViews": "YSDA Next Best Views (NBV)",
     "YSDAFitSurfels": "YSDA Fit Surfels To Photos (S2, 3DGS)",
     "YSDARepairGeneratedMesh": "YSDA Repair Generated Mesh (close holes)",
     "YSDAFitGeneratedMesh": "YSDA Fit Generated Mesh To Photos (v2.2 + v2.3)",

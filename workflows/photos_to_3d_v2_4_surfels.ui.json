@@ -1,5 +1,5 @@
 {
- "id": "59d74e9d-e114-4aa9-a0fc-91de21358d3c",
+ "id": "f6bb1955-6829-4829-b5e2-5ad05731116e",
  "revision": 0,
  "last_node_id": 24,
  "last_link_id": 34,
@@ -868,6 +868,11 @@
      "links": [
       32
      ]
+    },
+    {
+     "name": "surfels",
+     "type": "YSDA_SURFELS",
+     "links": []
     }
    ],
    "properties": {

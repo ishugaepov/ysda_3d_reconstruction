@@ -98,12 +98,39 @@ class TinyScene(unittest.TestCase):
         cands = nbv.candidates(self.sc, n=200)
         hs = torch.tensor([c["height"] for c in cands])
         self.assertTrue(bool((hs >= 0.05).all()))
-        sugg, scores, M = nbv.suggest(self.sc, info, cands, k=2, ds=1, min_registrable=0.0, log=lambda *a: None)
+        sugg, scores, M, observable = nbv.suggest(self.sc, info, cands, k=2, ds=1, min_registrable=0.0, log=lambda *a: None)
         self.assertGreater(abs(((sugg[0]["az"] + 180) % 360) - 180), 120)     # the back half
-        self.assertLess(nbv.unseen_fraction(info, M), nbv.unseen_fraction(info))
+        self.assertLess(nbv.unseen_fraction(info, M, observable), nbv.unseen_fraction(info, None, observable))
+        # the bottom of the sphere touches the floor: no camera above the floor sees it, so it is ignored
+        bottom = self.sc.X[:, 1] < 0.02                  # within ~11° of straight down
+        self.assertGreater(int(bottom.sum()), 0)
+        self.assertFalse(bool(observable[bottom].any()))
         # with the default limit the first pick must share enough of its view with one of the photos
-        sugg_r, _, _ = nbv.suggest(self.sc, info, cands, k=1, ds=1, log=lambda *a: None)
+        sugg_r, _, _, _ = nbv.suggest(self.sc, info, cands, k=1, ds=1, log=lambda *a: None)
         self.assertGreaterEqual(sugg_r[0]["registrable"], 0.3)
+
+
+class TwoGroups(unittest.TestCase):
+    """Photos in two groups on opposite sides (front and back): feature matching can't relate them."""
+
+    def test_bridging_steps_into_the_gap(self):
+        v, f = uv_sphere()
+        H = W = 96
+        K = torch.tensor([[110.0, 0, 48], [0, 110.0, 48], [0, 0, 1]])
+        E = torch.stack([camera(a, 20) for a in (-10, 10, 170, 190)])
+        S = len(E)
+        d = surfels.fit(v, f, torch.full_like(v, 0.5), K[None].expand(S, -1, -1), E, None, torch.full((S, H, W, 3), 0.5),
+                        torch.ones(S, H, W), n_surfels=3000, iters=0, device="cpu", log=lambda *a: None)
+        R_up = torch.eye(3)
+        sc = nbv.Scene(d, v, f, K[None].expand(S, -1, -1).clone(), E, [0.0] * S, torch.ones(S, H, W),
+                       [f"p{i}" for i in range(S)], R_up, 0.0, device="cpu")
+        info = nbv.information(sc, ds=1)
+        self.assertEqual(len(set(nbv.photo_components(sc, info))), 2)
+        cands = nbv.candidates(sc, n=200)
+        sugg, _, _, _ = nbv.suggest(sc, info, cands, k=2, ds=1, log=lambda *a: None)
+        az = [((s_["az"] + 180) % 360) - 180 for s_ in sugg]        # -180..180, 0 = front
+        self.assertTrue(all(25 < abs(a) < 155 for a in az), az)     # in the side gaps, not next to a group
+        self.assertGreater(sugg[0]["bridge"], 0)
 
 
 if __name__ == "__main__":
