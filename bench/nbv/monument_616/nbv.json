@@ -1,0 +1,41 @@
+{
+ "example": "monument_616",
+ "photos": 3,
+ "surfels": 1200000,
+ "candidates": 212,
+ "unseen_now": 0.607,
+ "unseen_after": 0.404,
+ "seconds": 46.4,
+ "suggestions": [
+  {
+   "rank": 1,
+   "gain": 257021.844,
+   "registrable": 0.488,
+   "via": "003",
+   "covers_unseen": 0.11,
+   "az": 210.52,
+   "el": -17.358,
+   "height": 0.247
+  },
+  {
+   "rank": 2,
+   "gain": 208588.891,
+   "registrable": 0.322,
+   "via": "#1",
+   "covers_unseen": 0.171,
+   "az": 233.509,
+   "el": -30.553,
+   "height": 0.05
+  },
+  {
+   "rank": 3,
+   "gain": 182403.0,
+   "registrable": 0.394,
+   "via": "002",
+   "covers_unseen": 0.04,
+   "az": 25.225,
+   "el": -9.885,
+   "height": 0.366
+  }
+ ]
+}

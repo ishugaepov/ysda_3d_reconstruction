@@ -1,0 +1,41 @@
+{
+ "example": "co3d_plant",
+ "photos": 37,
+ "surfels": 1200000,
+ "candidates": 374,
+ "unseen_now": 0.461,
+ "unseen_after": 0.214,
+ "seconds": 146.9,
+ "suggestions": [
+  {
+   "rank": 1,
+   "gain": 172940.594,
+   "registrable": 0.398,
+   "via": "frame000133",
+   "covers_unseen": 0.138,
+   "az": 293.269,
+   "el": 41.939,
+   "height": 1.61
+  },
+  {
+   "rank": 2,
+   "gain": 273177.062,
+   "registrable": 0.514,
+   "via": "#1",
+   "covers_unseen": 0.368,
+   "az": 286.724,
+   "el": 14.971,
+   "height": 0.924
+  },
+  {
+   "rank": 3,
+   "gain": 238327.344,
+   "registrable": 0.495,
+   "via": "#2",
+   "covers_unseen": 0.452,
+   "az": 287.842,
+   "el": -12.807,
+   "height": 0.12
+  }
+ ]
+}

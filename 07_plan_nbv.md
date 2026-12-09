@@ -5,6 +5,11 @@
 earlier NBV sketches ([02_prototype_plan.md](02_prototype_plan.md) §4, [04 plan](04_plan_v2_recon_plus_generation.md)
 v2.4, [06_plan_3dgs.md](06_plan_3dgs.md) §3.4).*
 
+> **Status, 2026-12-09:** N0 is done ([journal 0022](journal/0022_nbv-n0-module-and-visuals.md)).
+> - `ysda3d/nbv.py` produces all visual outputs on four objects (report: [bench/nbv/](bench/nbv/README.md)).
+> - The uncertainty maps find what each capture missed, e.g. the plant's pot walls in a video shot from above.
+> - Two things to add in N1: a bridging term for sparse captures, and an option to spread suggestions around the object.
+
 ## 0. Summary
 - **Goal.** After a capture, the pipeline says where to take the next few photos so the model improves the most, and it shows this four ways:
   - on the model;
@@ -166,7 +171,7 @@ v2.4, [06_plan_3dgs.md](06_plan_3dgs.md) §3.4).*
 ## 6. Iterations, effort, decision points
 | Step | What | Estimate | Done when |
 |---|---|---|---|
-| **N0** | `ysda3d/nbv.py`: uncertainty from S2, the visual outputs (prototype → module) | ½ day | toy + 2 more objects look right |
+| **N0** | `ysda3d/nbv.py`: uncertainty from S2, the visual outputs (prototype → module) | ½ day | toy + 2 more objects look right — **done** (#0022, 4 objects) |
 | **N1** | Candidates, gain, registrability, greedy; ComfyUI node + workflow v2.5 | 1 day | suggestions and visuals in ComfyUI |
 | **N2** | Simulated capture (E1, E2); compare strategies; tune β, λ, overlap | 1–2 days, mostly compute | NBV needs fewer photos than random and evenly spread to reach the target |
 | **N3** | Live capture loop with you (E3) | ½ day + your session | following the suggestions beats your own choice of extra photos |

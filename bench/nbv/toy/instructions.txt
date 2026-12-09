@@ -1,0 +1,5 @@
+Your 14 photos were taken 30–72° above the horizontal (seen from the object's centre), from 1.5–3.0 object heights above the floor. Directions are as seen from your first photo (IMG_4505): 'right' = to its right.
+
+#1: back-right (154° around from the front), 22° up, 1.2 object heights above the floor; nearest photo IMG_4512 (27° away), lower than it. Same distance as your photos. Sees 7% of the surface no photo has seen yet. Overlaps 34% with IMG_4512.
+#2: back-right (147° around from the front), -2° up, 0.2 object heights above the floor; nearest photo IMG_4512 (51° away), lower than it. Same distance as your photos. Sees 15% of the surface no photo has seen yet. Overlaps 95% with #1 (take it after #1).
+#3: front (347° around from the front), 10° up, 0.7 object heights above the floor; nearest photo IMG_4505 (29° away), lower than it. Same distance as your photos. Sees 8% of the surface no photo has seen yet. Overlaps 35% with IMG_4505.
