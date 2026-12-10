@@ -1,5 +1,7 @@
 # YSDA 3D reconstruction — photos → textured 3D model in ComfyUI
 
+**Start here: [the project report](report/README.md)** — what the pipeline does, how it works, examples (a real ComfyUI run, more objects, next-best-view suggestions) and measured quality.
+
 ## Goal
 
 Build a **ComfyUI pipeline** that takes **a set of photos of one object, taken from arbitrary angles**, and produces a **textured 3D model of that object alone** (background ignored).
@@ -19,6 +21,7 @@ Constraints:
 
 | File | Contents |
 |---|---|
+| [report/](report/README.md) | **Project report** (December 2026), for sharing: the pipeline, examples and results |
 | [01_roadmap.md](01_roadmap.md) | High-level path: architecture, design decisions, milestones, risks |
 | [02_prototype_plan.md](02_prototype_plan.md) | Detailed execution plan for the first working prototype and how to iterate on it |
 | [03_literature.md](03_literature.md) | Reading list: the math and machinery behind every stage, plus a suggested reading order |

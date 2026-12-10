@@ -1,0 +1,42 @@
+{
+ "prompt": "f956decb-b187-49bf-95c7-94c2eda53663",
+ "texts": {
+  "19": "{\n \"input\": {\n  \"faces\": 3122890,\n  \"edges\": 3579936,\n  \"open_edges\": 441777,\n  \"non_manifold_edges\": 1280508,\n  \"inconsistent_winding_frac\": 0.2666\n },\n \"repaired\": {\n  \"faces\": 1854136,\n  \"edges\": 2773268,\n  \"open_edges\": 0,\n  \"non_manifold_edges\": 7936,\n  \"inconsistent_winding_frac\": 0.0\n },\n \"seconds\": 22.5\n}",
+  "9": "{\n \"registered\": 17,\n \"views\": 21,\n \"unregistered\": [\n  \"IMG_4522.jpeg\",\n  \"IMG_4523.jpeg\",\n  \"IMG_4524.jpeg\",\n  \"IMG_4525.jpeg\"\n ],\n \"rejected_registrations\": {\n  \"IMG_4522.jpeg\": {\n   \"points\": 78,\n   \"rot_vs_da3_deg\": 7.3\n  },\n  \"IMG_4523.jpeg\": {\n   \"points\": 139,\n   \"rot_vs_da3_deg\": 2.6\n  }\n },\n \"sfm_points\": 6232,\n \"mean_reprojection_error_px\": 0.7207943910944011,\n \"cameras\": {\n  \"1\": {\n   \"model\": \"CameraModelId.SIMPLE_RADIAL\",\n   \"params\": [\n    1097.6497,\n    600.0,\n    800.0,\n    -0.0426\n   ]\n  },\n  \"2\": {\n   \"model\": \"CameraModelId.SIMPLE_RADIAL\",\n   \"params\": [\n    1184.0357,\n    600.0,\n    800.0,\n    -0.0377\n   ]\n  },\n  \"3\": {\n   \"model\": \"CameraModelId.SIMPLE_RADIAL\",\n   \"params\": [\n    1123.4093,\n    800.0,\n    600.0,\n    0.0111\n   ]\n  }\n },\n \"per_view_depth_scale\": [\n  3.6672,\n  3.7825,\n  3.8417,\n  4.1288,\n  4.0606,\n  3.9839,\n  4.0269,\n  3.9526,\n  4.0465,\n  4.0538,\n  4.0243,\n  3.9894,\n  3.9586,\n  3.9656,\n  3.9873,\n  3.9816,\n  3.5388\n ],\n \"per_view_depth_residual_mad\": [\n  0.0189,\n  0.0142,\n  0.0079,\n  0.0076,\n  0.0044,\n  0.0074,\n  0.0027,\n  0.0023,\n  0.0036,\n  0.0038,\n  0.0035,\n  0.0026,\n  0.0037,\n  0.0072,\n  0.007,\n  0.0104,\n  0.0224,\n  0.0079,\n  0.0084\n ],\n \"per_view_sfm_points_near_object\": [\n  178,\n  214,\n  224,\n  195,\n  168,\n  91,\n  51,\n  80,\n  294,\n  290,\n  293,\n  201,\n  119,\n  181,\n  133,\n  177,\n  321,\n  78,\n  139\n ],\n \"per_view_sfm_observations\": [\n  770,\n  985,\n  1086,\n  1177,\n  1013,\n  619,\n  603,\n  643,\n  2896,\n  2880,\n  3022,\n  1802,\n  1058,\n  1206,\n  1082,\n  749,\n  1456,\n  78,\n  139\n ],\n \"dropped_views\": [\n  \"IMG_4522.jpeg\",\n  \"IMG_4523.jpeg\",\n  \"IMG_4524.jpeg\",\n  \"IMG_4525.jpeg\"\n ]\n}",
+  "16": "{\n \"registration\": {\n  \"init_yaw_deg\": 0.0,\n  \"scale\": 2.6506030559539795,\n  \"rotation_deg\": 13.01,\n  \"translation\": [\n   -0.0922,\n   -0.1663,\n   -0.3185\n  ],\n  \"iou_init_mean\": 0.676,\n  \"iou_final_mean\": 0.962\n },\n \"observed_fraction\": 0.722\n}",
+  "22": "{\n \"surfels\": 658558,\n \"seconds\": 154.2,\n \"observed_fraction\": 0.725,\n \"registration_correction\": {\n  \"scale\": 1.0019880533218384,\n  \"rotation_deg\": 0.1110808327794075,\n  \"translation_frac\": 0.0005122491274960339,\n  \"lattice_max_frac\": 0.013213420286774635\n },\n \"train_psnr_last\": [\n  25.01,\n  24.42,\n  30.23\n ]\n}",
+  "26": "Surface (nearly) never photographed: 15% now, 8% after these 3 photos (10% is underneath or otherwise out of reach from above the floor: ignored).\n\nYour 17 photos were taken 30\u201373\u00b0 above the horizontal (seen from the object's centre), from 1.5\u20133.0 object heights above the floor. Directions are as seen from your first photo (IMG_4505.jpeg): 'right' = to its right.\n\n#1: back-right (154\u00b0 around from the front), 22\u00b0 up, 1.2 object heights above the floor; nearest photo IMG_4512.jpeg (26\u00b0 away), lower than it. Same distance as your photos. Sees 12% of the surface no photo has seen yet. Overlaps 40% with IMG_4512.jpeg.\n#2: back-right (147\u00b0 around from the front), -2\u00b0 up, 0.2 object heights above the floor; nearest photo IMG_4512.jpeg (50\u00b0 away), lower than it. Same distance as your photos. Sees 23% of the surface no photo has seen yet. Overlaps 94% with #1 (take it after #1).\n#3: front (347\u00b0 around from the front), 10\u00b0 up, 0.7 object heights above the floor; nearest photo IMG_4505.jpeg (30\u00b0 away), lower than it. Same distance as your photos. Sees 14% of the surface no photo has seen yet. Overlaps 33% with IMG_4505.jpeg."
+ },
+ "titles": {
+  "1": "YSDA Load Image Folder",
+  "2": "Load Background Removal Model",
+  "3": "Load Depth Anything 3",
+  "4": "Remove Background",
+  "5": "YSDA Mask Overlay (diagnostic)",
+  "6": "A. Masks",
+  "7": "YSDA Depth Anything 3 Multiview",
+  "8": "YSDA Refine Cameras (COLMAP)",
+  "9": "B. COLMAP report",
+  "10": "G0. Views for UniForge3D (first = anchor/front)",
+  "11": "G0. Selected views",
+  "12": "G. UniForge3D (Mac) \u2014 \u2248 35 min for 8 views",
+  "13": "G. Generated model (repaired, albedo colours)",
+  "14": "F. Fit generated mesh to photos (v2.2 registration + v2.3 photo colours)",
+  "15": "F. Photos (top) vs fused model (bottom)",
+  "16": "F. Registration report",
+  "17": "F. v2.3 model (GLB, upright)",
+  "18": "G1. Repair generated mesh (close holes + open bottom)",
+  "19": "G1. Repair report",
+  "20": "S. Fit surfels to photos (S2) \u2014 \u2248 3-8 min",
+  "21": "S. Photos (top) vs surfel renders (bottom)",
+  "22": "S. Surfel fit report",
+  "23": "Final model (GLB, upright, S2)",
+  "24": "S. Surfels as a splat (.ply, view only)",
+  "25": "N. Next best views \u2014 \u2248 1-3 min",
+  "26": "N. Where to take the next photos",
+  "27": "N. Where to stand (seen from above)",
+  "28": "N. 3D: model by uncertainty, your cameras (dark), suggestions (red, orange, gold)",
+  "29": "N. Suggested photos (magenta = not seen yet)",
+  "30": "N. Uncertainty now / after the suggestions"
+ }
+}
