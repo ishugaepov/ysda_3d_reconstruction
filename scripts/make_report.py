@@ -1,5 +1,5 @@
 """Figures for the shareable report (report/README.md): the toy through the ComfyUI pipeline (from a real v2.5 run),
-a gallery of benchmark objects, held-out comparisons, next-best-view examples.
+next-best-view examples (the toy, a plant, a monument), held-out comparisons.
 
   ~/ComfyUI-Installs/ComfyUI/ComfyUI/.venv/bin/python -I scripts/make_report.py [--prompt latest] [--out report/img]
 
@@ -169,30 +169,28 @@ def main():
     nprev.save(os.path.join(args.out, "toy_nbv_previews.jpg"), quality=88)
     sheet([[label(s1, "3D view: your photos (dark frustums), suggestions (red #1, orange #2, gold #3)"),
             label(s2_, "same scene from the other side")]]).save(os.path.join(args.out, "toy_nbv_scene.jpg"), quality=86)
-    unc.save(os.path.join(args.out, "toy_nbv_uncertainty.jpg"), quality=86)
 
-    # ---- 2. gallery: dense captures (photo + the v2.4 GLB from three sides); sparse own captures (generated vs v2.4) ----
+    # ---- 2. a monument (own sparse capture): its photos, uncertainty and next best views (bench/nbv/monument_616) ----
+    mon = "monument_616"
+    c = bench_eval.Case(bench.load_examples([mon])[0])
+    tiles = [label(crop_to(c.images[i], c.masks[i] >= 0.5, size=260), f"photo {os.path.splitext(c.names[i])[0]}")
+             for i in c.train]
+    sheet([tiles]).save(os.path.join(args.out, "monument_photos.jpg"), quality=86)
+    nbd = os.path.join(REPO, "bench", "nbv", mon)
+    un = Image.open(os.path.join(nbd, "uncertainty.jpg")).convert("RGB")        # 5 views x 2 rows of 360 px, 24 px header
+    names = ["front", "right", "back", "left", "top"]
     rows = []
-    for name, nice in (("co3d_cup", "cup (phone video, CO3D)"), ("co3d_plant", "plant (phone video, CO3D)"),
-                       ("gso_sofa", "toy sofa (synthetic, GSO)"), ("gso_mug", "mug (synthetic, GSO)"),
-                       ("gso_shoe", "shoe (synthetic, GSO)")):
-        c = bench_eval.Case(bench.load_examples([name])[0])
-        i = c.train[0]
-        photo = crop_to(c.images[i], c.masks[i] >= 0.5, size=240)
-        g = load_glb(os.path.join(GLB_ROOT, name, "fused_splat_mesh.glb"))
-        rows.append([label(photo, nice)] + [label(orbit(*g, a, 12, 240), f"v2.4 model, {a}°") for a in (0, 90, 180)])
-    sheet(rows).save(os.path.join(args.out, "gallery.jpg"), quality=84)
-    rows = []
-    for name, nice in (("monument_589", "monument, 7 photos"), ("monument_616", "monument, 4 photos"),
-                       ("monument_625", "arch, 6 photos")):
-        c = bench_eval.Case(bench.load_examples([name])[0])
-        i = c.train[0]
-        photo = crop_to(c.images[i], c.masks[i] >= 0.5, size=240)
-        gen = load_glb(os.path.join(GLB_ROOT, name, "gen_only.glb"))
-        fin = load_glb(os.path.join(GLB_ROOT, name, "fused_splat_mesh.glb"))
-        rows.append([label(photo, nice)] + [label(orbit(*gen, a, 10, 240), f"generated, {a}°") for a in (0, 90)]
-                    + [label(orbit(*fin, a, 10, 240), f"v2.4 (photo colours), {a}°") for a in (0, 90)])
-    sheet(rows).save(os.path.join(args.out, "sparse.jpg"), quality=84)
+    for ri, lab in enumerate(["now (3 photos)", "after the 3 suggested photos"]):
+        rows.append([label(un.crop((ci * 360 + 80, 24 + ri * 360 + 50, ci * 360 + 280, 24 + ri * 360 + 340)), f"{names[ci]} · {lab}")
+                     for ci in range(5)])
+    sheet(rows).save(os.path.join(args.out, "monument_uncertainty.jpg"), quality=86)
+    mp = Image.open(os.path.join(nbd, "where_to_stand.png")).convert("RGB")
+    mp.resize((int(mp.width * 0.8), int(mp.height * 0.8))).save(os.path.join(args.out, "monument_nbv_map.png"))
+    shutil.copy2(os.path.join(nbd, "previews.jpg"), os.path.join(args.out, "monument_nbv_previews.jpg"))
+    ms = load_glb(os.path.join(GLB_ROOT, mon, "nbv_scene.glb"))
+    sheet([[label(orbit(*ms, 200, 35, 520, zoom=0.95), "3D view: your photos (dark frustums), suggestions (red #1, orange #2, gold #3)"),
+            label(orbit(*ms, 20, 50, 520, zoom=0.95), "same scene from the front")]]).save(
+        os.path.join(args.out, "monument_nbv_scene.jpg"), quality=86)
 
     # ---- 3. held-out photos vs methods (photos no method saw) ----
     methods = [("recon_v1_2", "reconstruction only"), ("gen_only", "generation only"), ("fused_v2_3_1", "v2.3.1 (fused)"),
@@ -222,9 +220,8 @@ def main():
     nb = os.path.join(REPO, "bench", "nbv")
     pl = Image.open(os.path.join(nb, "co3d_plant", "uncertainty.jpg")).convert("RGB")
     pm = Image.open(os.path.join(nb, "co3d_plant", "where_to_stand.png")).convert("RGB")
-    mm = Image.open(os.path.join(nb, "monument_616", "where_to_stand.png")).convert("RGB")
     pl.save(os.path.join(args.out, "plant_nbv_uncertainty.jpg"), quality=84)
-    sheet([[pm.resize((520, 561)), mm.resize((520, 561))]]).save(os.path.join(args.out, "nbv_maps.jpg"), quality=86)
+    pm.resize((int(pm.width * 0.8), int(pm.height * 0.8))).save(os.path.join(args.out, "plant_nbv_map.png"))
     for fn in sorted(os.listdir(args.out)):
         print(fn, os.path.getsize(os.path.join(args.out, fn)) // 1024, "KB")
 

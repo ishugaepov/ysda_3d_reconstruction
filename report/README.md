@@ -89,28 +89,50 @@ In words: every photo was taken from well above the toy, so the lower sides were
 
 ![3D scene](img/toy_nbv_scene.jpg)
 
-**Two more cases:**
-- **A plant filmed from above** (CO3D video, 37 frames, all taken 55–75° above it). Most of the pot's walls were never photographed, which is the magenta below. The suggestions work their way down the side, to 42°, then 15°, then −13°. Unseen surface: 42% → 15%.
-- **A monument with 3 photos about 120° apart.** The photos can't be matched to each other at all. The suggestions fill the gaps at eye level, in steps of about 30°. Unseen surface: 55% → 36%.
+**One more case: a plant filmed from above** (CO3D video, 37 frames, all taken 55–75° above it).
+- Most of the pot's walls were never photographed, which is the magenta below.
+- The suggestions work their way down the side, to 42°, then 15°, then −13°, each reachable from the previous one.
+- Unseen surface: 42% → 15%.
 
 ![plant uncertainty](img/plant_nbv_uncertainty.jpg)
 
-<img src="img/nbv_maps.jpg" width="80%">
+<img src="img/plant_nbv_map.png" width="55%">
 
-*Left: the plant (37 photos, all from above). Right: the monument (3 photos).*
+## 4. A monument: what's missing and where to go
+An own capture: 4 photos of a seated statue in a park, taken about 120° apart from eye level. Three build the model; the fourth is held out to check it.
+- **The hard case.** Photos this far apart can't be matched to each other, so COLMAP registers none of them. This example therefore runs through the benchmark, with Depth Anything 3's camera estimates; the ComfyUI workflow currently stops at its COLMAP step on such captures.
+- **Orientation.** "Front" below means where the first photo (002) was taken, which happens to show the statue's back.
 
-## 4. More objects
-Phone videos from CO3D, and synthetic renders of scanned objects from Google Scanned Objects, all processed the same way:
+![the three photos](img/monument_photos.jpg)
 
-![gallery](img/gallery.jpg)
+**How well each part is seen** (green = well, yellow = weakly, magenta = never), now and after the three suggested photos:
 
-**Own sparse captures** (4–7 usable photos each, far apart) are the hard case:
-- COLMAP can't register the photos, so the benchmark uses Depth Anything 3's camera estimates instead; ComfyUI's COLMAP step stops on such captures.
-- Those estimates disagree with each other. So colours projected from the photos come out noisy, and on the first monument the fit even bends the shape.
-- The generator's own model (left of each pair) is complete and often looks better.
-- Better cameras for few photos is the next step.
+![monument uncertainty](img/monument_uncertainty.jpg)
 
-![sparse captures](img/sparse.jpg)
+With three photos, 55% of the surface is (nearly) unseen. That includes the left side of the pedestal, the area under the figure's knees and the bench, and the tops of the hat and the pedestal. Another 14% is underneath and ignored.
+
+**Where to stand** (left) and **what each suggested photo would show** (right; magenta = not photographed yet):
+
+<img src="img/monument_nbv_map.png" width="45%"> <img src="img/monument_nbv_previews.jpg" width="53%">
+
+**In ComfyUI's 3D viewer:** the three photos as dark camera frustums and the suggestions in colour, around the model coloured by uncertainty:
+
+![monument 3D scene](img/monument_nbv_scene.jpg)
+
+The written suggestions, unedited:
+
+> Your photos fall into 3 groups that feature matching can't link (too far apart, too little shared view), so COLMAP can't put them in one model; the suggestions also close those gaps, in steps of about 30°. Groups left after the suggestions: 3.
+>
+> #1: back (200° around from the front), -3° up, 0.5 object heights above the floor; nearest photo 003 (27° away), about the same height as it. Same distance as your photos. Sees 12% of the surface no photo has seen yet. Overlaps 36% with 003. It steps into a gap between groups of your photos.
+>
+> #2: left (252° around from the front), -3° up, 0.5 object heights above the floor; nearest photo 003 (26° away), about the same height as it. Same distance as your photos. Sees 15% of the surface no photo has seen yet. Overlaps 41% with 003. It steps into a gap between groups of your photos.
+>
+> #3: front-right (25° around from the front), -10° up, 0.4 object heights above the floor; nearest photo 002 (28° away), about the same height as it. Same distance as your photos. Sees 5% of the surface no photo has seen yet. Overlaps 39% with 002. It steps into a gap between groups of your photos.
+
+In words:
+- Every suggestion stays at eye level, within about 30° of an existing photo so that it can be matched to it, and steps into one of the gaps.
+- Together the three cut the unseen surface to 36%.
+- They can't close gaps of 120°, though: each needs about three steps. Asking for six suggestions cuts the unseen surface to 29% and joins two of the three groups.
 
 ## 5. How good is it?
 **How it's measured:**
@@ -158,7 +180,7 @@ The benchmark's full reports, with every object and approach: [bench/report/](..
   3. Run.
 
 ## 7. Limitations
-1. **Sparse captures with large gaps between photos** (fewer than about 10, far apart). COLMAP can't register them, and the camera estimates used instead are too inconsistent for the photo-based colouring.
+1. **Sparse captures with large gaps between photos** (fewer than about 10, far apart). COLMAP can't register them, so the ComfyUI workflow stops; the benchmark uses Depth Anything 3's camera estimates instead. Those are too inconsistent for the photo-based colouring, which comes out noisy; the generator's own colours can look better. Better cameras for few photos is the next step, and the next-best-view suggestions (§4) show how to close the gaps.
 2. **Parts no photo sees,** such as the underside, keep the generator's shape and colours, which are a guess. The uncertainty map shows exactly where.
 3. **The GLB** has per-vertex colours (no texture image yet) and no view dependence. It's about 5 dB behind the surfel view on held-out photos.
 4. **Generation** takes about 30 minutes for 8 views.
